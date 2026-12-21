@@ -17,6 +17,8 @@
 //                            hold there HOLD milliseconds (a dwell during the drag), release. `dev drag` is this
 //   vptr rclick X Y W H      move there, press and release the right button
 //   vptr scroll X Y W H N    move there, turn the wheel N notches (positive scrolls down, negative up)
+//   vptr hold X Y W H        keep a virtual pointer until killed. Qt clients learn of a pointer when the seat gets one and miss the
+//                            first events of a device that appears and goes within a command, so a session keeps one of these alive
 //   vptr probe               only the socket check below (the session runs it before wtype)
 //   vptr names NAME...       no socket: exit 0 if every NAME is an output name a nested compositor has (HEADLESS-n, WAYLAND-n), else 3
 //
@@ -118,6 +120,10 @@ int main(int argc, char **argv) {
   zwlr_virtual_pointer_v1_motion_absolute(ptr, now_ms(), x, y, w, h);
   zwlr_virtual_pointer_v1_frame(ptr);
   const uint32_t BTN_LEFT = 0x110, BTN_RIGHT = 0x111;
+  if (!strcmp(verb, "hold")) {
+    wl_display_roundtrip(display);
+    for (;;) pause();
+  }
   if (!strcmp(verb, "rclick")) {
     wl_display_roundtrip(display);
     usleep(60000);

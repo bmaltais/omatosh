@@ -1,0 +1,23 @@
+{
+  "glassy.title": "Glassy",
+  "glassy.tooltip": "Glassy look",
+  "glassy.reset": "Reset to the designed look",
+  "glassy.appearance": "Appearance",
+  "glassy.dark": "Dark",
+  "glassy.light": "Light",
+  "glassy.corners": "Corners",
+  "glassy.shadow": "Shadow",
+  "glassy.glass": "Glass",
+  "glassy.blur": "Blur",
+  "glassy.buttons": "Window buttons",
+  "glassy.left": "Left",
+  "glassy.right": "Right",
+  "glassy.pixels": "%1 px",
+  "glassy.active": "Glassy %1 is on",
+  "glassy.inactive": "A Glassy theme is not on",
+  "glassy.inactiveHint": "These settings only change a Glassy theme.",
+  "glassy.switch": "Switch to Glassy",
+  "glassy.switching": "Switching…",
+  "glassy.terminals": "Ghostty follows at once. foot reads this for new windows.",
+  "glassy.failed": "Could not save the settings"
+}

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Runs every scenario in a private session: behave and look for both themes, and the two variants.
+# Runs every scenario in a private session: behave, look, settings and terminals for both themes, and the two variants.
 # Takes under a minute. Screenshots and logs go to OUTDIR (default: a folder made for the run).
 #   tests/all.sh [OUTDIR]
 set -u
@@ -11,6 +11,8 @@ mkdir -p "$out"
 jobs=(
   "behave-glassy glassy behave" "behave-glassy-light glassy-light behave"
   "look-glassy glassy look" "look-glassy-light glassy-light look"
+  "settings-glassy glassy settings" "settings-glassy-light glassy-light settings"
+  "terminals-glassy glassy terminals" "terminals-glassy-light glassy-light terminals"
   "variant-renamed glassy variant renamed" "variant-noplugin glassy variant noplugin"
 )
 pids=()

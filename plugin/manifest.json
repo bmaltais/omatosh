@@ -1,0 +1,22 @@
+{
+  "schemaVersion": 1,
+  "id": "io.github.bmaltais.glassy",
+  "name": "Glassy",
+  "version": "1.0.0",
+  "author": "bmaltais",
+  "license": "MIT",
+  "description": "Tune the Glassy look: corners, shadow, glass, blur and the window buttons",
+  "kinds": [
+    "bar-widget"
+  ],
+  "entryPoints": {
+    "barWidget": "Panel.qml"
+  },
+  "barWidget": {
+    "displayName": "Glassy",
+    "description": "Tune the Glassy look: corners, shadow, glass, blur and the window buttons",
+    "category": "Appearance",
+    "allowMultiple": false,
+    "defaultSection": "right"
+  }
+}
