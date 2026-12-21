@@ -10,8 +10,8 @@ recompressed as JPEG; nothing else was changed.
 | --- | --- | --- | --- |
 | `themes/glassy/backgrounds/1-cosmic-cliffs.jpg` | "Cosmic Cliffs" in the Carina Nebula, James Webb Space Telescope. NASA, ESA, CSA, STScI | <https://commons.wikimedia.org/wiki/File:NASA%E2%80%99s_Webb_Reveals_Cosmic_Cliffs,_Glittering_Landscape_of_Star_Birth.jpg> (original: <https://webbtelescope.org/contents/media/images/2022/031/01G77PKB8NKR7S8Z6HBXMYATGJ>) | Public domain (NASA) |
 | `themes/glassy/backgrounds/2-orbital-sunrise.jpg` | Orbital sunrise over the Pacific, photographed from the International Space Station (iss067e362267, 15 Sept 2022). NASA | <https://commons.wikimedia.org/wiki/File:An_orbital_sunrise_begins_to_illuminate_the_cloud_tops.jpg> | Public domain (NASA) |
-| `themes/glassy-light/backgrounds/1-snowy-ridge.jpg` | Snow-capped peaks of the Rocky Mountains, Colorado, from the International Space Station. NASA | <https://commons.wikimedia.org/wiki/File:ISS-64_Snow-capped_peaks,_Rocky_Mountains,_Colorado.jpg> | Public domain (NASA) |
-| `themes/glassy-light/backgrounds/2-cloudscape.jpg` | Cloudscape over the Philippine Sea, from the International Space Station. NASA | <https://commons.wikimedia.org/wiki/File:Cloudscape_Over_the_Philippine_Sea.jpg> | Public domain (NASA) |
+| `themes/glassy-light/backgrounds/1-cloudscape.jpg` | Cloudscape over the Philippine Sea, from the International Space Station. NASA | <https://commons.wikimedia.org/wiki/File:Cloudscape_Over_the_Philippine_Sea.jpg> | Public domain (NASA) |
+| `themes/glassy-light/backgrounds/2-snowy-ridge.jpg` | Snow-capped peaks of the Rocky Mountains, Colorado, from the International Space Station. NASA | <https://commons.wikimedia.org/wiki/File:ISS-64_Snow-capped_peaks,_Rocky_Mountains,_Colorado.jpg> | Public domain (NASA) |
 
 ## Code
 

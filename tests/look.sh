@@ -33,5 +33,25 @@ focus foot
 sleep 1
 shot overlap
 
+# the pointer over the buttons of the focused window shows their symbols
+read -r bx by < <(hc -j clients | jq -r '.[] | select(.class == "foot" and .focusHistoryID == 0) | "\(.at[0] + 41) \(.at[1] - 16)"')
+vp move "$bx" "$by" "$W" "$HGT"
+sleep 1
+shot hover
+
 hc clients | grep -E "class:|floating:|at:" | paste - - - | head
 echo "config errors: $(hc configerrors)"
+
+# Text on the brightest and the darkest parts of the wallpaper: two terminals low on the screen, away from the others.
+hc dispatch 'hl.dsp.window.close({ window = "class:folio" })' >/dev/null
+launch foot -T "Left" sh -c 'ls --color=always -R /usr/share/omarchy/default | head -40; exec sleep 600'
+launch foot -T "Right" sh -c 'ls --color=always -R /usr/share/omarchy/default | head -40; exec sleep 600'
+sleep 4
+for title in Left Right; do
+  addr=$(hc -j clients | jq -r --arg t "$title" '.[] | select(.title == $t) | .address')
+  x=30; [[ $title == Right ]] && x=830
+  hc dispatch "hl.dsp.window.resize({ x = 740, y = 380, relative = false, window = \"address:$addr\" })" >/dev/null
+  hc dispatch "hl.dsp.window.move({ x = $x, y = 580, relative = false, window = \"address:$addr\" })" >/dev/null
+done
+sleep 1
+shot text
