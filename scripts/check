@@ -1,0 +1,140 @@
+#!/bin/bash
+# Fast checks, no compositor: Lua syntax, palettes, terminal files against Omarchy's template,
+# and install / reinstall / refuse-foreign / uninstall in a scratch HOME. Run before committing.
+set -u
+
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+scratch=$(mktemp -d)
+trap 'rm -rf "$scratch"' EXIT
+failed=0
+
+fail() { echo "FAIL: $*"; failed=1; }
+expect() { # expect "what" command...
+  local what=$1
+  shift
+  "$@" >/dev/null 2>&1 || fail "$what"
+}
+
+# ---- Lua syntax
+lua_files=("$root/lua/glassy.lua" "$root"/themes/*/hyprland.lua)
+for f in "${lua_files[@]}"; do
+  if command -v luac >/dev/null; then
+    luac -p "$f" 2>&1 || fail "lua syntax: $f"
+  else
+    luajit -bl "$f" >/dev/null 2>&1 || fail "lua syntax: $f"
+  fi
+done
+
+# ---- the Lua module against a mock of Hyprland and Omarchy
+(cd "$root" && lua tests/glassy_test.lua) || failed=1
+
+# ---- palettes, backgrounds
+python3 "$root/scripts/check-colors.py" || failed=1
+for t in "$root"/themes/*/; do
+  n=$(find "$t/backgrounds" -name '*.jpg' | wc -l)
+  ((n >= 2)) || fail "$(basename "$t"): fewer than 2 backgrounds"
+  while read -r f; do
+    read -r w h < <(identify -format '%w %h' "$f" 2>/dev/null || echo "0 0")
+    ((w >= 2560 && h >= 1440)) || fail "$f is smaller than 2560x1440"
+    (($(stat -c %s "$f") < 2200000)) || fail "$f is over about 2 MB"
+  done < <(find "$t/backgrounds" -name '*.jpg')
+done
+[[ -f $root/CREDITS.md ]] || fail "CREDITS.md missing"
+for t in "$root"/themes/*/; do
+  while read -r f; do
+    grep -q "$(basename "$f")" "$root/CREDITS.md" || fail "CREDITS.md does not list $(basename "$f")"
+  done < <(find "$t/backgrounds" -name '*.jpg')
+done
+
+# ---- terminal files: Omarchy's template output, plus Glassy's see-through lines and nothing else
+omarchy_path=${OMARCHY_PATH:-/usr/share/omarchy}
+if [[ -x $omarchy_path/bin/omarchy-theme-set-templates ]]; then
+  for t in "$root"/themes/*/; do
+    name=$(basename "$t")
+    home=$scratch/render-$name
+    next=$home/.local/state/omarchy/current/next-theme
+    mkdir -p "$next"
+    cp "$t/colors.toml" "$next/"
+    env -i PATH="$omarchy_path/bin:/usr/bin" HOME="$home" OMARCHY_PATH="$omarchy_path" LANG=C.UTF-8 \
+      omarchy-theme-set-templates >/dev/null 2>&1 || fail "$name: omarchy-theme-set-templates failed"
+    diff <(grep -vE '^(alpha=)' "$t/foot.ini") "$next/foot.ini" >/dev/null ||
+      fail "$name: foot.ini differs from Omarchy's template beyond alpha="
+    grep -qE '^alpha=0\.[0-9]+$' "$t/foot.ini" || fail "$name: foot.ini has no alpha="
+    grep -q '^blur=yes$' "$t/foot.ini" || fail "$name: foot.ini has no blur=yes"
+    diff <(sed '/^# Glassy:/,$d' "$t/ghostty.conf" | sed -e :a -e '/^\n*$/{$d;N;ba' -e '}') "$next/ghostty.conf" >/dev/null ||
+      fail "$name: ghostty.conf differs from Omarchy's template above the Glassy block"
+    grep -qE '^background-opacity = 0\.[0-9]+$' "$t/ghostty.conf" || fail "$name: ghostty.conf has no background-opacity"
+  done
+else
+  echo "skip: Omarchy's templates not found at $omarchy_path, terminal files not compared"
+fi
+
+# ---- install / uninstall, in a scratch HOME with a stub `omarchy`
+mkdir -p "$scratch/bin"
+cat >"$scratch/bin/omarchy" <<'STUB'
+#!/bin/bash
+# stub: `omarchy theme set NAME` records NAME as the active theme, unless STUB_FAIL is set
+[[ ${STUB_FAIL:-} ]] && exit 1
+[[ $1 == theme && $2 == set ]] || exit 2
+echo "$3" >"$HOME/.local/state/omarchy/current/theme.name"
+echo "$3" >>"$HOME/omarchy-calls"
+STUB
+chmod +x "$scratch/bin/omarchy"
+
+new_home() { # new_home NAME [ACTIVE-THEME]
+  home=$scratch/$1
+  themes=$home/.config/omarchy/themes
+  mkdir -p "$home/.local/state/omarchy/current"
+  [[ -z ${2:-} ]] || echo "$2" >"$home/.local/state/omarchy/current/theme.name"
+}
+run() { env -i PATH="$scratch/bin:/usr/bin" HOME="$home" LANG=C.UTF-8 "$@"; }
+
+new_home a tokyo-night
+mkdir -p "$themes/mine" && echo keep >"$themes/mine/colors.toml"
+expect "install" run "$root/install.sh"
+for t in glassy glassy-light; do
+  for f in colors.toml hyprland.lua glassy.lua ghostty.conf foot.ini .omatosh; do
+    [[ -f $themes/$t/$f ]] || fail "install: $t/$f missing"
+  done
+  [[ -n $(ls "$themes/$t/backgrounds" 2>/dev/null) ]] || fail "install: $t has no backgrounds"
+  cmp -s "$root/lua/glassy.lua" "$themes/$t/glassy.lua" || fail "install: $t/glassy.lua is not the shared file"
+done
+[[ $(cat "$home/.local/state/omatosh/previous-theme" 2>/dev/null) == tokyo-night ]] || fail "install: previous theme not recorded"
+
+echo stale >"$themes/glassy/stale.txt"
+expect "reinstall" run "$root/install.sh"
+[[ ! -e $themes/glassy/stale.txt ]] || fail "reinstall: did not replace the folder"
+echo glassy >"$home/.local/state/omarchy/current/theme.name"
+expect "reinstall while active" run "$root/install.sh"
+[[ $(cat "$home/.local/state/omatosh/previous-theme") == tokyo-night ]] || fail "reinstall: previous theme overwritten by a Glassy one"
+
+# uninstall: Glassy is active, so it switches back first, and removes only its own
+run STUB_FAIL=1 "$root/uninstall.sh" >/dev/null 2>&1 && fail "uninstall: succeeded although the switch failed"
+[[ -d $themes/glassy ]] || fail "uninstall: removed files although the switch failed"
+expect "uninstall" run "$root/uninstall.sh"
+[[ $(cat "$home/omarchy-calls") == tokyo-night ]] || fail "uninstall: did not switch back to tokyo-night"
+[[ ! -e $themes/glassy && ! -e $themes/glassy-light ]] || fail "uninstall: left a Glassy folder"
+[[ $(cat "$themes/mine/colors.toml") == keep ]] || fail "uninstall: touched a foreign theme"
+[[ ! -e $home/.local/state/omatosh ]] || fail "uninstall: left its state"
+
+# no earlier theme recorded and Glassy active: say so, remove nothing
+new_home c
+run "$root/install.sh" >/dev/null 2>&1
+echo glassy >"$home/.local/state/omarchy/current/theme.name"
+run "$root/uninstall.sh" >/dev/null 2>&1 && fail "uninstall: went ahead with no theme to go back to"
+[[ -d $themes/glassy ]] || fail "uninstall: removed files with no theme to go back to"
+
+# a folder of our name that is not ours: refuse, touch nothing
+new_home b
+mkdir -p "$themes/glassy-light" && echo mine >"$themes/glassy-light/colors.toml"
+run "$root/install.sh" >/dev/null 2>&1 && fail "install: overwrote a foreign folder"
+[[ $(cat "$themes/glassy-light/colors.toml") == mine ]] || fail "install: touched a foreign folder"
+[[ ! -e $themes/glassy ]] || fail "install: installed one theme and refused the other"
+
+# ---- shell scripts
+if command -v shellcheck >/dev/null; then
+  shellcheck "$root/install.sh" "$root/uninstall.sh" "$root/scripts/check" "$root"/tests/*.sh || failed=1
+fi
+
+((failed == 0)) && echo "check: ok" || echo "check: FAILED"
+exit "$failed"
