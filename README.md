@@ -57,8 +57,6 @@ toggle and software rendering still turn it off.
 - Microsoft Edge and Chrome need "Use system title bar and borders" in their settings to get a Glassy
   titlebar; otherwise they keep their own frame, as in Omarchy.
 - A faint curved seam shows under the titlebar. It comes from the titlebar plugin, not from the theme.
-- Ghostty on the light theme looks nearly white rather than see-through: its alpha seems to blow
-  light colours out. Foot shows true glass, and Ghostty on the dark theme is fine.
 - Minimize needs a dock to bring a window back, as in Omarchy.
 
 ## Testing

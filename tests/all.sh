@@ -1,22 +1,35 @@
 #!/bin/bash
 # Runs every scenario in a private session: behave and look for both themes, and the two variants.
-# Needs a few minutes. Screenshots and logs go to OUTDIR (default: a folder made for the run).
+# Takes under a minute. Screenshots and logs go to OUTDIR (default: a folder made for the run).
 #   tests/all.sh [OUTDIR]
 set -u
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 out=${1:-$(mktemp -d "${TMPDIR:-/tmp}/omatosh-tests.XXXXXX")}
-failed=0
-for theme in glassy glassy-light; do
-  echo "== behave $theme"
-  mkdir -p "$out"
-  "$here/session.sh" "$theme" "$here/behave.sh" "$out/behave-$theme" >"$out/behave-$theme.txt" 2>&1 || failed=1
-  echo "$(grep -c '^PASS' "$out/behave-$theme.txt") passed, $(grep -c '^FAIL' "$out/behave-$theme.txt") failed"
-  grep '^FAIL' "$out/behave-$theme.txt"
-  "$here/session.sh" "$theme" "$here/look.sh" "$out/look-$theme" >/dev/null || failed=1
+mkdir -p "$out"
+
+# Every session is private, so they all run at once. Each line: name, theme, scenario, variant.
+jobs=(
+  "behave-glassy glassy behave" "behave-glassy-light glassy-light behave"
+  "look-glassy glassy look" "look-glassy-light glassy-light look"
+  "variant-renamed glassy variant renamed" "variant-noplugin glassy variant noplugin"
+)
+pids=()
+for job in "${jobs[@]}"; do
+  read -r name theme scenario variant <<<"$job"
+  OMATOSH_VARIANT=$variant "$here/session.sh" "$theme" "$here/$scenario.sh" "$out/$name" >"$out/$name.txt" 2>&1 &
+  pids+=("$!")
 done
-for variant in renamed noplugin; do
-  echo "== variant $variant"
-  OMATOSH_VARIANT=$variant "$here/session.sh" glassy "$here/variant.sh" "$out/variant-$variant" || failed=1
+
+failed=0
+for i in "${!jobs[@]}"; do
+  read -r name _ <<<"${jobs[$i]}"
+  if wait "${pids[$i]}" && ! grep -q '^FAIL' "$out/$name.txt"; then
+    echo "ok    $name"
+  else
+    echo "FAIL  $name"
+    cat "$out/$name.txt"
+    failed=1
+  fi
 done
 echo "screenshots and logs: $out"
 exit "$failed"
