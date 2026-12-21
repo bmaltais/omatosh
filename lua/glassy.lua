@@ -46,14 +46,14 @@ local function read_settings()
   return settings
 end
 
--- Glass: the theme's own transparency times glass / 50, never more see-through than a terminal's text
--- can bear. 0.54 is where the theme foreground keeps 4.5:1 over both a black and a white backdrop
+-- Glass: from solid at 0 to the theme's own opacity at 50, then on to the most see-through a terminal's
+-- text can bear at 100, so the whole slider does something. 0.54 is where the theme foreground keeps 4.5:1 over both a black and a white backdrop
 -- (scripts/check-colors.py checks it). plugin/glassy-settings does the same sum for the terminals.
 local GLASS_FLOOR = 0.54
 
 local function glass_opacity(designed, glass)
-  local opacity = 1 - (1 - designed) * glass / 50
-  return math.min(1, math.max(opacity, math.min(designed, GLASS_FLOOR)))
+  if glass <= 50 then return 1 - (1 - designed) * glass / 50 end
+  return designed - (designed - math.min(designed, GLASS_FLOOR)) * (glass - 50) / 50
 end
 
 -- "rgba(rrggbbaa)" with its alpha put through the glass setting; anything else is passed on unchanged.

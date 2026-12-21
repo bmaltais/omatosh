@@ -26,5 +26,15 @@ for g in ${GLASS_LIST:-0 50 100}; do
   if ((worst <= 5)); then echo "PASS: glass $g: foot $fr,$fg,$fb and Ghostty $gr,$gg,$gb differ by at most $worst"
   else echo "FAIL: glass $g: foot $fr,$fg,$fb and Ghostty $gr,$gg,$gb differ by $worst"; failed=1; fi
 done
+
+# A Ghostty that is already open follows the setting: opened solid, it ends up as one opened at 100.
+gs set glass 0 >/dev/null
+launch ghostty --gtk-single-instance=false --title=GhosT -e sh -c 'exec sleep 600'; waitwin GhosT; place GhosT; sleep 2
+shot ghostty-live-before
+gs set glass 100 >/dev/null; sleep 2
+shot ghostty-live-after
+before=$(mean "$out/ghostty-live-before.png") after=$(mean "$out/ghostty-live-after.png") fresh=$(mean "$out/ghostty-100.png")
+if [[ $before != "$after" && $after == "$fresh" ]]; then echo "PASS: an open Ghostty follows: $before, then $after"
+else echo "FAIL: an open Ghostty: before $before, after $after, a new one $fresh"; failed=1; fi
 echo "config errors: [$(hc configerrors)]"
 exit "$failed"

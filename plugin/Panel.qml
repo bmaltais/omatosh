@@ -137,7 +137,7 @@ Panel {
     id: saveProc
     onExited: function(code) {
       root.saveFailed = code !== 0
-      if (code !== 0) { loadProc.running = true; root.pending = ({}) }
+      if (code !== 0) { root.pending = ({}); root.resetAfterSave = false; loadProc.running = true }
       else if (root.resetAfterSave) root.runReset()
       else root.flush()
     }

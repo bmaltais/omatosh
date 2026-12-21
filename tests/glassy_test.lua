@@ -152,10 +152,16 @@ expect("settings: blur 100 doubles the size", latest(w, { "decoration", "blur", 
 expect("settings: glass 0 is solid", latest(w, { "plugin", "hyprbars", "bar_color" }) == "rgba(181921ff)" and latest(w, { "plugin", "hyprbars", "bar_color_inactive" }) == "rgba(181921ff)")
 expect("settings: buttons right", latest(w, { "plugin", "hyprbars", "bar_buttons_alignment" }) == "right")
 
-write_settings("glass = 100\n")
-w = world()
-w.glassy.apply(real_tokens)
-w.modes.apply()
+-- above 50 the slider goes on from the designed look to the floor, with no dead part
+local bar_at = {}
+for _, glass in ipairs({ 50, 75, 100 }) do
+  write_settings("glass = " .. glass .. "\n")
+  w = world()
+  w.glassy.apply(real_tokens)
+  w.modes.apply()
+  bar_at[glass] = latest(w, { "plugin", "hyprbars", "bar_color" })
+end
+expect("settings: glass 75 is between the designed look and the floor", bar_at[50] > bar_at[75] and bar_at[75] > bar_at[100])
 -- 0.54 is the floor; the inactive bar was designed below it (0.5) and stays as designed
 expect("settings: glass 100 stops at the readable floor", latest(w, { "plugin", "hyprbars", "bar_color" }) == "rgba(1819218a)")
 expect("settings: glass never makes a bar more see-through than designed below the floor", latest(w, { "plugin", "hyprbars", "bar_color_inactive" }) == "rgba(18192180)")

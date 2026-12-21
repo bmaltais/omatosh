@@ -13,7 +13,8 @@
 #   glass = 50        0 to 100     how see-through the terminals and titlebars are
 #   blur = 50         0 to 100
 #   buttons = left    left or right
-# 50 is the look as designed; 0 is none (no shadow, solid, no blur); 100 is about twice. A missing file,
+# 50 is the look as designed; 0 is none (no shadow, solid, no blur); 100 is about twice, or for glass
+# the most see-through that keeps text readable. A missing file,
 # key or bad value is that key's default, silently (lua/glassy.lua reads it the same way).
 #
 # Applying: the terminals' files in the same folder are rewritten (the Glassy themes include them),
@@ -88,10 +89,8 @@ write_terminals() {
   local theme o line
   for theme in glassy glassy-light; do
     o=$(awk -v d="${designed[$theme]}" -v g="${value[glass]}" -v f="$GLASS_FLOOR" 'BEGIN {
-      o = 1 - (1 - d) * g / 50
       lo = d < f ? d : f
-      if (o < lo) o = lo
-      if (o > 1) o = 1
+      o = g <= 50 ? 1 - (1 - d) * g / 50 : d - (d - lo) * (g - 50) / 50
       printf "%.2f", o }')
     write_atomic "$conf_home/foot-$theme.ini" <<EOT || return 1
 # Written by glassy-settings. The $theme theme includes this file.

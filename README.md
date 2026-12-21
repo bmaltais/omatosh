@@ -56,7 +56,8 @@ blur = 50         0 to 100
 buttons = left    left or right
 ```
 
-50 is the look as designed, 0 is none (no shadow, solid, no blur) and 100 is about twice. A missing file, a
+50 is the look as designed, 0 is none (no shadow, solid, no blur) and 100 is about twice, or for
+glass the most see-through that keeps text readable. A missing file, a
 missing key or a bad value is that key's default, with no config error. `plugin/glassy-settings` (also
 installed with the plugin) reads and writes the file: `glassy-settings set glass 70`, `glassy-settings reset`.
 Appearance is not in the file; it is the theme in use (`omarchy theme set glassy-light`).
