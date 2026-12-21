@@ -1,0 +1,163 @@
+#!/bin/bash
+# Reads and writes the Glassy settings, and is the only thing that does. The panel calls it, and so
+# can you:
+#
+#   glassy-settings get                    print the settings in force, as `key = value`
+#   glassy-settings set KEY VALUE [...]    change one or more, then apply them
+#   glassy-settings reset                  back to the look as designed, then apply it
+#   glassy-settings sync                   write the terminal files only (the installer runs this)
+#
+# The file is ${XDG_CONFIG_HOME:-~/.config}/omatosh/glassy.conf, `key = value` lines, `#` comments:
+#   corners = 18      pixels, 0 to 28
+#   shadow = 50       0 to 100
+#   glass = 50        0 to 100     how see-through the terminals and titlebars are
+#   blur = 50         0 to 100
+#   buttons = left    left or right
+# 50 is the look as designed; 0 is none (no shadow, solid, no blur); 100 is about twice. A missing file,
+# key or bad value is that key's default, silently (lua/glassy.lua reads it the same way).
+#
+# Applying: the terminals' files in the same folder are rewritten (the Glassy themes include them),
+# Hyprland is asked to re-read the file (`hyprctl eval`, no reload), and Ghostty windows of this
+# session reload their config. foot reads its file only for new windows.
+# OMATOSH_NO_APPLY=1 writes files and touches no running program.
+set -u
+
+conf_home=${XDG_CONFIG_HOME:-$HOME/.config}/omatosh
+file=$conf_home/glassy.conf
+
+keys=(corners shadow glass blur buttons)
+declare -A default=([corners]=18 [shadow]=50 [glass]=50 [blur]=50 [buttons]=left)
+declare -A max=([corners]=28 [shadow]=100 [glass]=100 [blur]=100)
+declare -A value
+
+valid() { # valid KEY VALUE: the value is an allowed one for the key
+  case $1 in
+    buttons) [[ $2 == left || $2 == right ]] ;;
+    corners | shadow | glass | blur) [[ $2 =~ ^[0-9]{1,3}$ ]] && ((10#$2 <= ${max[$1]})) ;;
+    *) return 1 ;;
+  esac
+}
+
+load() {
+  local key line k v
+  for key in "${keys[@]}"; do value[$key]=${default[$key]}; done
+  [[ -r $file ]] || return 0
+  while IFS= read -r line || [[ -n $line ]]; do
+    [[ $line =~ ^[[:space:]]*([a-z]+)[[:space:]]*=[[:space:]]*([^[:space:]]+)[[:space:]]*$ ]] || continue
+    k=${BASH_REMATCH[1]} v=${BASH_REMATCH[2]}
+    if [[ -n ${default[$k]:-} ]] && valid "$k" "$v"; then
+      v=${v#"${v%%[!0]*}"} # 007 is 7
+      value[$k]=${v:-0}
+    fi
+  done <"$file" 2>/dev/null
+  return 0
+}
+
+write_atomic() { # write_atomic PATH: stdin becomes the file
+  local tmp
+  tmp=$(mktemp "$1.XXXXXX") || return 1
+  chmod 644 "$tmp"
+  if cat >"$tmp" && mv -f "$tmp" "$1"; then return 0; fi
+  rm -f "$tmp"
+  return 1
+}
+
+write_settings() {
+  mkdir -p "$conf_home" || return 1
+  {
+    echo "# Glassy settings. Written by the Glassy panel; edit freely."
+    echo "# corners: pixels, 0 to 28. shadow, glass, blur: 0 to 100 (50 is the look as designed). buttons: left or right."
+    for key in "${keys[@]}"; do echo "$key = ${value[$key]}"; done
+  } | write_atomic "$file"
+}
+
+# ---- the terminals
+# Each Glassy theme includes its own two files from this folder, so a setting reaches the terminals
+# without the installed theme being edited, and `omarchy theme set` regenerating the theme cannot lose it.
+# Designed opacity (the theme's own) and base colour of the light Ghostty, which see below.
+declare -A designed=([glassy]=0.62 [glassy-light]=0.73)
+declare -A base=([glassy-light]="246 247 251")
+GLASS_FLOOR=0.54 # the theme foreground keeps 4.5:1 over a black and a white backdrop (scripts/check-colors.py)
+# Ghostty multiplies its background by the opacity in linear light and Hyprland adds the result up as
+# sRGB, so a light background must be darker than itself for the glass to come out as foot's. Measured:
+# base = colour x opacity^0.535 (the theory says 1 - 1/2.2 = 0.545). At the designed opacity this is
+# exactly the base the theme was tuned with.
+BASE_EXPONENT=0.535
+
+write_terminals() {
+  local theme o line
+  for theme in glassy glassy-light; do
+    o=$(awk -v d="${designed[$theme]}" -v g="${value[glass]}" -v f="$GLASS_FLOOR" 'BEGIN {
+      o = 1 - (1 - d) * g / 50
+      lo = d < f ? d : f
+      if (o < lo) o = lo
+      if (o > 1) o = 1
+      printf "%.2f", o }')
+    write_atomic "$conf_home/foot-$theme.ini" <<EOT || return 1
+# Written by glassy-settings. The $theme theme includes this file.
+[colors-dark]
+alpha=$o
+EOT
+    {
+      echo "# Written by glassy-settings. The $theme theme includes this file."
+      echo "background-opacity = $o"
+      if [[ -n ${base[$theme]:-} ]]; then
+        # shellcheck disable=SC2086
+        awk -v o="$o" -v e="$BASE_EXPONENT" 'BEGIN { split("'"${base[$theme]}"'", c, " ");
+          printf "background = #%02x%02x%02x\n", c[1] * o ^ e + 0.5, c[2] * o ^ e + 0.5, c[3] * o ^ e + 0.5 }'
+      fi
+    } | write_atomic "$conf_home/ghostty-$theme.conf" || return 1
+  done
+}
+
+# ---- running programs
+refresh_hyprland() {
+  [[ -n ${HYPRLAND_INSTANCE_SIGNATURE:-} ]] && command -v hyprctl >/dev/null || return 0
+  timeout 5 hyprctl eval 'local ok, glassy = pcall(require, "omarchy.current.theme.glassy"); if ok and type(glassy) == "table" and glassy.refresh then glassy.refresh() end' >/dev/null 2>&1
+  return 0
+}
+
+reload_ghostty() { # the Ghostty windows of this Hyprland session, which reload on SIGUSR2
+  local pid mask
+  [[ -n ${HYPRLAND_INSTANCE_SIGNATURE:-} ]] || return 0
+  for pid in $(pgrep -x ghostty 2>/dev/null); do
+    tr '\0' '\n' <"/proc/$pid/environ" 2>/dev/null | grep -qx "HYPRLAND_INSTANCE_SIGNATURE=$HYPRLAND_INSTANCE_SIGNATURE" || continue
+    mask=$(awk '/^SigCgt/ { print $2 }' "/proc/$pid/status" 2>/dev/null)
+    [[ -n $mask ]] && (((0x$mask >> 11) & 1)) && kill -USR2 "$pid" 2>/dev/null
+  done
+  return 0
+}
+
+apply() {
+  if ! { write_settings && write_terminals; }; then
+    echo "glassy-settings: could not write to $conf_home" >&2
+    return 1
+  fi
+  [[ ${OMATOSH_NO_APPLY:-} == 1 ]] && return 0
+  refresh_hyprland
+  reload_ghostty
+}
+
+usage() { echo "usage: glassy-settings get | set KEY VALUE [KEY VALUE ...] | reset | sync" >&2; exit 2; }
+
+load
+case ${1:-} in
+  get)
+    for key in "${keys[@]}"; do echo "$key = ${value[$key]}"; done ;;
+  set)
+    shift
+    (($# > 0 && $# % 2 == 0)) || usage
+    for ((i = 1; i <= $#; i += 2)); do
+      k=${!i} j=$((i + 1)) v=${!j}
+      valid "$k" "$v" || { echo "glassy-settings: '$v' is not a value for '$k'" >&2; exit 2; }
+      v=${v#"${v%%[!0]*}"}
+      value[$k]=${v:-0}
+    done
+    apply ;;
+  reset)
+    for key in "${keys[@]}"; do value[$key]=${default[$key]}; done
+    apply ;;
+  sync)
+    mkdir -p "$conf_home" && write_terminals ;;
+  *) usage ;;
+esac

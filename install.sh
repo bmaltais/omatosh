@@ -1,10 +1,14 @@
 #!/bin/bash
-# Installs the Glassy themes into ~/.config/omarchy/themes. Safe to run again: that is also how
-# you update. It does not switch theme; it prints the command that does. Needs no root.
+# Installs the Glassy themes into ~/.config/omarchy/themes, and the settings panel (a shell plugin)
+# into ~/.config/omarchy/plugins. Safe to run again: that is also how you update, and your settings
+# file (~/.config/omatosh/glassy.conf) is never touched. It switches neither theme nor plugin; it
+# prints the commands that do. Needs no root.
 set -eu
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 dest=$HOME/.config/omarchy/themes
+plugin_id=io.github.bmaltais.glassy
+plugin_dest=$HOME/.config/omarchy/plugins/$plugin_id
 state=${XDG_STATE_HOME:-$HOME/.local/state}/omatosh
 marker=.omatosh
 
@@ -22,6 +26,16 @@ for name in "${themes[@]}"; do
   fi
 done
 
+if [[ -e $plugin_dest && ! -f $plugin_dest/$marker ]]; then
+  echo "install: $plugin_dest exists and is not an omatosh plugin; not touching it." >&2
+  echo "install: move or rename it, then run this again." >&2
+  exit 1
+fi
+
+# The themes include the terminal files in ~/.config/omatosh, and foot stops at one that is missing:
+# they exist before any theme does.
+"$here/plugin/glassy-settings" sync
+
 mkdir -p "$dest"
 stage=
 trap '[[ -z $stage ]] || rm -rf "$stage"' EXIT
@@ -36,6 +50,16 @@ for name in "${themes[@]}"; do
   echo "installed $name"
 done
 
+mkdir -p "$(dirname "$plugin_dest")"
+stage=$(mktemp -d "$(dirname "$plugin_dest")/.$plugin_id.XXXXXX")
+chmod 755 "$stage"
+cp -R "$here/plugin/." "$stage/"
+echo "Installed by omatosh install.sh. Reinstalling replaces this folder; uninstall.sh removes it." >"$stage/$marker"
+rm -rf "${plugin_dest:?}"
+mv "$stage" "$plugin_dest"
+stage=
+echo "installed the settings panel"
+
 # Remember the theme to go back to: the active one, unless it is a Glassy theme.
 active=$(cat "$HOME/.local/state/omarchy/current/theme.name" 2>/dev/null || true)
 if [[ -n $active && ! -f $dest/$active/$marker ]]; then
@@ -43,6 +67,9 @@ if [[ -n $active && ! -f $dest/$active/$marker ]]; then
   echo "$active" >"$state/previous-theme"
 fi
 
+echo
+echo "Turn on the settings panel (an icon on the bar; also: omarchy-shell io.github.bmaltais.glassy toggle):"
+echo "  omarchy plugin enable $plugin_id --section right"
 echo
 echo "Switch with one of:"
 for name in "${themes[@]}"; do

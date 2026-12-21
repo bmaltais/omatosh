@@ -1,9 +1,13 @@
 #!/bin/bash
-# Removes the Glassy themes, and nothing else. If one is active, switches back first to the
-# theme that was active when you installed; if that fails, nothing is removed.
+# Removes the Glassy themes and the settings panel, and nothing else. If a Glassy theme is active,
+# switches back first to the theme that was active when you installed; if that fails, nothing is
+# removed. Your settings file (~/.config/omatosh/glassy.conf) is kept.
 set -eu
 
 dest=$HOME/.config/omarchy/themes
+plugin_id=io.github.bmaltais.glassy
+plugin_dest=$HOME/.config/omarchy/plugins/$plugin_id
+settings=$HOME/.config/omatosh
 state=${XDG_STATE_HOME:-$HOME/.local/state}/omatosh
 marker=.omatosh
 
@@ -11,11 +15,6 @@ ours=()
 for dir in "$dest"/*/; do
   [[ -f $dir$marker ]] && ours+=("$(basename "$dir")")
 done
-if ((${#ours[@]} == 0)); then
-  echo "uninstall: no omatosh themes in $dest"
-  exit 0
-fi
-
 active=$(cat "$HOME/.local/state/omarchy/current/theme.name" 2>/dev/null || true)
 for name in "${ours[@]}"; do
   [[ $name == "$active" ]] || continue
@@ -37,5 +36,21 @@ for name in "${ours[@]}"; do
   rm -rf "${dest:?}/$name"
   echo "removed $name"
 done
+((${#ours[@]} > 0)) || echo "uninstall: no omatosh themes in $dest"
 rm -f "$state/previous-theme"
 rmdir "$state" 2>/dev/null || true
+
+# The settings panel: off, then gone. The shell may not be running; the plugin is removed either way.
+if [[ -f $plugin_dest/$marker ]]; then
+  omarchy plugin disable "$plugin_id" >/dev/null 2>&1 || true
+  rm -rf "${plugin_dest:?}"
+  echo "removed the settings panel"
+fi
+
+# The terminal files the themes included. The settings file stays.
+rm -f "$settings"/foot-glassy.ini "$settings"/foot-glassy-light.ini "$settings"/ghostty-glassy.conf "$settings"/ghostty-glassy-light.conf
+if [[ -f $settings/glassy.conf ]]; then
+  echo "kept your settings: $settings/glassy.conf (delete it to forget them)"
+else
+  rmdir "$settings" 2>/dev/null || true
+fi

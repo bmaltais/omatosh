@@ -1,6 +1,6 @@
 #!/bin/bash
 # Fast checks, no compositor: Lua syntax, palettes, terminal files against Omarchy's template,
-# and install / reinstall / refuse-foreign / uninstall in a scratch HOME. Run before committing.
+# install / reinstall / refuse-foreign / uninstall in a scratch HOME, and the settings script. Run before committing.
 set -u
 
 root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
@@ -26,7 +26,8 @@ for f in "${lua_files[@]}"; do
 done
 
 # ---- the Lua module against a mock of Hyprland and Omarchy
-(cd "$root" && lua tests/glassy_test.lua) || failed=1
+mkdir -p "$scratch/cfg"
+(cd "$root" && XDG_CONFIG_HOME="$scratch/cfg" lua tests/glassy_test.lua) || failed=1
 
 # ---- palettes, backgrounds
 python3 "$root/scripts/check-colors.py" || failed=1
@@ -57,8 +58,10 @@ if [[ -x $omarchy_path/bin/omarchy-theme-set-templates ]]; then
     cp "$t/colors.toml" "$next/"
     env -i PATH="$omarchy_path/bin:/usr/bin" HOME="$home" OMARCHY_PATH="$omarchy_path" LANG=C.UTF-8 \
       omarchy-theme-set-templates >/dev/null 2>&1 || fail "$name: omarchy-theme-set-templates failed"
-    diff <(grep -vE '^(alpha=)' "$t/foot.ini") "$next/foot.ini" >/dev/null ||
-      fail "$name: foot.ini differs from Omarchy's template beyond alpha="
+    diff <(grep -vE '^(alpha=|\[main\]$|include=|# (The Glassy settings panel|The installer makes))' "$t/foot.ini") "$next/foot.ini" >/dev/null ||
+      fail "$name: foot.ini differs from Omarchy's template beyond alpha= and the include of the settings file"
+    grep -qx "include=~/.config/omatosh/foot-$name.ini" "$t/foot.ini" || fail "$name: foot.ini does not include its settings file"
+    grep -qx "config-file = ?\"~/.config/omatosh/ghostty-$name.conf\"" "$t/ghostty.conf" || fail "$name: ghostty.conf does not include its settings file"
     grep -qE '^alpha=0\.[0-9]+$' "$t/foot.ini" || fail "$name: foot.ini has no alpha="
     grep -q '^blur=yes$' "$t/foot.ini" || fail "$name: foot.ini has no blur=yes"
     diff <(sed '/^# Glassy:/,$d' "$t/ghostty.conf" | sed -e :a -e '/^\n*$/{$d;N;ba' -e '}') "$next/ghostty.conf" >/dev/null ||
@@ -100,13 +103,36 @@ for t in glassy glassy-light; do
   cmp -s "$root/lua/glassy.lua" "$themes/$t/glassy.lua" || fail "install: $t/glassy.lua is not the shared file"
 done
 [[ $(cat "$home/.local/state/omatosh/previous-theme" 2>/dev/null) == tokyo-night ]] || fail "install: previous theme not recorded"
+plugin=$home/.config/omarchy/plugins/io.github.bmaltais.glassy
+for f in manifest.json Panel.qml glassy-settings i18n/en.json .omatosh; do
+  [[ -f $plugin/$f ]] || fail "install: plugin/$f missing"
+done
+[[ -x $plugin/glassy-settings ]] || fail "install: glassy-settings is not executable"
+for f in foot-glassy.ini foot-glassy-light.ini ghostty-glassy.conf ghostty-glassy-light.conf; do
+  [[ -f $home/.config/omatosh/$f ]] || fail "install: ~/.config/omatosh/$f missing (foot stops at a missing include)"
+done
+[[ ! -e $home/.config/omatosh/glassy.conf ]] || fail "install: made a settings file the user did not ask for"
+# what the terminal files say with no settings file: the look as designed, the theme's own lines
+for t in glassy glassy-light; do
+  want=$(sed -n 's/^background-opacity = //p' "$root/themes/$t/ghostty.conf")
+  [[ $(sed -n 's/^background-opacity = //p' "$home/.config/omatosh/ghostty-$t.conf") == "$want" ]] || fail "$t: default Ghostty opacity is not the designed $want"
+  want=$(sed -n 's/^alpha=//p' "$root/themes/$t/foot.ini")
+  [[ $(sed -n 's/^alpha=//p' "$home/.config/omatosh/foot-$t.ini") == "$want" ]] || fail "$t: default foot alpha is not the designed $want"
+done
+cmp -s <(sed -n 's/^background = //p' "$root/themes/glassy-light/ghostty.conf" | tail -1) <(sed -n 's/^background = //p' "$home/.config/omatosh/ghostty-glassy-light.conf") ||
+  fail "glassy-light: default Ghostty base colour is not the designed one"
 
+echo "corners = 7" >"$home/.config/omatosh/glassy.conf"
 echo stale >"$themes/glassy/stale.txt"
 expect "reinstall" run "$root/install.sh"
 [[ ! -e $themes/glassy/stale.txt ]] || fail "reinstall: did not replace the folder"
 echo glassy >"$home/.local/state/omarchy/current/theme.name"
 expect "reinstall while active" run "$root/install.sh"
 [[ $(cat "$home/.local/state/omatosh/previous-theme") == tokyo-night ]] || fail "reinstall: previous theme overwritten by a Glassy one"
+[[ $(cat "$home/.config/omatosh/glassy.conf") == "corners = 7" ]] || fail "reinstall: touched the settings file"
+echo stale >"$plugin/stale.txt"
+expect "reinstall again" run "$root/install.sh"
+[[ ! -e $plugin/stale.txt ]] || fail "reinstall: did not replace the plugin folder"
 
 # uninstall: Glassy is active, so it switches back first, and removes only its own
 run STUB_FAIL=1 "$root/uninstall.sh" >/dev/null 2>&1 && fail "uninstall: succeeded although the switch failed"
@@ -116,6 +142,10 @@ expect "uninstall" run "$root/uninstall.sh"
 [[ ! -e $themes/glassy && ! -e $themes/glassy-light ]] || fail "uninstall: left a Glassy folder"
 [[ $(cat "$themes/mine/colors.toml") == keep ]] || fail "uninstall: touched a foreign theme"
 [[ ! -e $home/.local/state/omatosh ]] || fail "uninstall: left its state"
+[[ ! -e $plugin ]] || fail "uninstall: left the plugin"
+[[ ! -e $home/.config/omatosh/foot-glassy.ini && ! -e $home/.config/omatosh/ghostty-glassy-light.conf ]] || fail "uninstall: left a generated terminal file"
+[[ $(cat "$home/.config/omatosh/glassy.conf") == "corners = 7" ]] || fail "uninstall: did not keep the settings file"
+run "$root/uninstall.sh" 2>&1 | grep -q "kept your settings" || fail "uninstall: does not say it kept the settings"
 
 # no earlier theme recorded and Glassy active: say so, remove nothing
 new_home c
@@ -124,6 +154,13 @@ echo glassy >"$home/.local/state/omarchy/current/theme.name"
 run "$root/uninstall.sh" >/dev/null 2>&1 && fail "uninstall: went ahead with no theme to go back to"
 [[ -d $themes/glassy ]] || fail "uninstall: removed files with no theme to go back to"
 
+# a plugin folder of our name that is not ours: refuse, touch nothing
+new_home d
+mkdir -p "$home/.config/omarchy/plugins/io.github.bmaltais.glassy" && echo mine >"$home/.config/omarchy/plugins/io.github.bmaltais.glassy/manifest.json"
+run "$root/install.sh" >/dev/null 2>&1 && fail "install: overwrote a foreign plugin folder"
+[[ $(cat "$home/.config/omarchy/plugins/io.github.bmaltais.glassy/manifest.json") == mine ]] || fail "install: touched a foreign plugin folder"
+[[ ! -e $home/.config/omarchy/themes/glassy ]] || fail "install: installed a theme and refused the plugin"
+
 # a folder of our name that is not ours: refuse, touch nothing
 new_home b
 mkdir -p "$themes/glassy-light" && echo mine >"$themes/glassy-light/colors.toml"
@@ -131,9 +168,44 @@ run "$root/install.sh" >/dev/null 2>&1 && fail "install: overwrote a foreign fol
 [[ $(cat "$themes/glassy-light/colors.toml") == mine ]] || fail "install: touched a foreign folder"
 [[ ! -e $themes/glassy ]] || fail "install: installed one theme and refused the other"
 
+# ---- the settings script: validation, the file, and the terminal files (no running program is touched)
+new_home g
+gs() { run OMATOSH_NO_APPLY=1 "$root/plugin/glassy-settings" "$@"; }
+conf=$home/.config/omatosh/glassy.conf
+[[ $(gs get | tr '\n' ' ') == "corners = 18 shadow = 50 glass = 50 blur = 50 buttons = left " ]] || fail "settings: defaults are not the designed look"
+gs set corners 7 glass 100 buttons right || fail "settings: set failed"
+[[ $(gs get | tr '\n' ' ') == "corners = 7 shadow = 50 glass = 100 blur = 50 buttons = right " ]] || fail "settings: set did not stick"
+before=$(cat "$conf")
+for bad in "corners 29" "corners -1" "corners x" "glass 101" "shadow 1.5" "buttons up" "colour 5" "blur 1000"; do
+  # shellcheck disable=SC2086
+  gs set $bad 2>/dev/null && fail "settings: accepted '$bad'"
+done
+gs set corners 5 glass 2>/dev/null && fail "settings: accepted a key with no value"
+[[ $(cat "$conf") == "$before" ]] || fail "settings: a refused change altered the file"
+gs set corners 007; [[ $(gs get | head -1) == "corners = 7" ]] || fail "settings: 007 is not 7"
+printf 'corners = 12 # px\nshadow = abc\n# glass = 0\n  blur=30  \nbuttons = right\n' >"$conf"
+[[ $(gs get | tr '\n' ' ') == "corners = 18 shadow = 50 glass = 50 blur = 30 buttons = right " ]] || fail "settings: a broken file is not read key by key"
+printf '\0\0garbage' >"$conf"; [[ $(gs get | head -1) == "corners = 18" ]] || fail "settings: binary garbage is not the defaults"
+gs reset; [[ $(gs get | tr '\n' ' ') == "corners = 18 shadow = 50 glass = 50 blur = 50 buttons = left " ]] || fail "settings: reset is not the designed look"
+# glass in the terminals: 0 solid, 50 as designed, 100 no more see-through than the floor, light base colour darker as it gets more see-through
+term() { sed -n "s/^$2//p" "$home/.config/omatosh/$1"; } # term FILE PREFIX
+for g in 0 50 100; do
+  gs set glass $g
+  case $g in
+    0) [[ $(term ghostty-glassy.conf 'background-opacity = ') == 1.00 && $(term foot-glassy-light.ini 'alpha=') == 1.00 ]] || fail "glass 0: terminals are not solid"
+       [[ $(term ghostty-glassy-light.conf 'background = ') == '#f6f7fb' ]] || fail "glass 0: light Ghostty base is not the colour itself" ;;
+    50) [[ $(term ghostty-glassy.conf 'background-opacity = ') == 0.62 && $(term foot-glassy-light.ini 'alpha=') == 0.73 ]] || fail "glass 50: not the designed opacity" ;;
+    100) [[ $(term ghostty-glassy.conf 'background-opacity = ') == 0.54 && $(term foot-glassy-light.ini 'alpha=') == 0.54 ]] || fail "glass 100: not clamped to the readable floor" ;;
+  esac
+done
+chmod 000 "$home/.config/omatosh"
+[[ $(gs get | head -1) == "corners = 18" ]] || fail "settings: an unreadable folder is not the defaults"
+gs set corners 9 2>/dev/null && fail "settings: wrote into an unwritable folder"
+chmod 755 "$home/.config/omatosh"
+
 # ---- shell scripts
 if command -v shellcheck >/dev/null; then
-  shellcheck "$root/install.sh" "$root/uninstall.sh" "$root/scripts/check" "$root"/tests/*.sh || failed=1
+  shellcheck "$root/install.sh" "$root/uninstall.sh" "$root/scripts/check" "$root/plugin/glassy-settings" "$root"/tests/*.sh || failed=1
 fi
 
 ((failed == 0)) && echo "check: ok" || echo "check: FAILED"

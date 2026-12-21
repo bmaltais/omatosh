@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Checks every themes/*/colors.toml: all the keys Omarchy's themes have, the right mode, and contrast."""
+import re
 import sys
 import tomllib
 from pathlib import Path
@@ -23,8 +24,34 @@ def contrast(a, b):
     return (hi + 0.05) / (lo + 0.05)
 
 
+def hex_rgb(hex_colour):
+    return [int(hex_colour[i:i + 2], 16) for i in (1, 3, 5)]
+
+
+def check_glass_floor(root, failures):
+    """The Glass setting never makes a terminal more see-through than GLASS_FLOOR (lua/glassy.lua and
+    plugin/glassy-settings say the same number). The theme's foreground must keep 4.5:1 over that
+    background on a black backdrop and on a white one (the white one dimmed by the theme's blur brightness)."""
+    lua = re.search(r"GLASS_FLOOR = ([0-9.]+)", (root / "lua/glassy.lua").read_text())
+    script = re.search(r"GLASS_FLOOR=([0-9.]+)", (root / "plugin/glassy-settings").read_text())
+    if not lua or not script or lua.group(1) != script.group(1):
+        failures.append("GLASS_FLOOR is not the same number in lua/glassy.lua and plugin/glassy-settings")
+        return
+    floor = float(lua.group(1))
+    for folder in sorted((root / "themes").iterdir()):
+        colours = tomllib.loads((folder / "colors.toml").read_text())
+        brightness = float(re.search(r"brightness = ([0-9.]+)", (folder / "hyprland.lua").read_text()).group(1))
+        fg, bg = colours["foreground"], hex_rgb(colours["background"])
+        for backdrop in (0, 255 * brightness):
+            composite = "#" + "".join(f"{round(c * floor + backdrop * (1 - floor)):02x}" for c in bg)
+            ratio = contrast(fg, composite)
+            if ratio < 4.5:
+                failures.append(f"{folder.name}: text over the glass floor {floor} and a {backdrop:.0f} backdrop is {ratio:.2f}:1, under 4.5")
+
+
 def main(root):
     failures = []
+    check_glass_floor(root, failures)
     for folder in sorted((root / "themes").iterdir()):
         colours = tomllib.loads((folder / "colors.toml").read_text())
         name = folder.name
