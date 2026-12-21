@@ -1,6 +1,6 @@
 # Scenario: the settings panel and what the settings do. Needs the Omarchy shell (start_shell).
 # Real pointer and keyboard events into the panel, then Hyprland's own values and the settings file read back.
-# shellcheck shell=bash disable=SC2329,SC2154
+# shellcheck shell=bash disable=SC2329,SC2154,SC2016
 # Sourced by session.sh.
 failed=0
 pass() { echo "PASS: $*"; }
@@ -13,7 +13,7 @@ opt() { hc -j getoption "$1" | jq -r '. as $o | ["int","float","str","bool","vec
 no_errors() { [[ -z $(hc configerrors) ]]; }
 reload() { hc reload >/dev/null; sleep 1; }
 # check WHAT CONDITION: CONDITION (shell text, evaluated again each time) becomes true within about 6 seconds
-await() { local what=$1 i; for i in $(seq 30); do eval "$2" && { pass "$what"; return 0; }; sleep 0.2; done; fail "$what"; return 1; }
+await() { local what=$1; for _ in $(seq 30); do eval "$2" && { pass "$what"; return 0; }; sleep 0.2; done; fail "$what"; return 1; }
 setting() { grep -E "^$1 = " "$conf" 2>/dev/null | head -1 | sed 's/.*= //'; }
 gs() { n "$H/.config/omarchy/plugins/$ID/glassy-settings" "$@"; }
 # every value the six settings move, as one line

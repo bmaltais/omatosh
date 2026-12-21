@@ -29,6 +29,48 @@ omarchy theme set glassy          # or: omarchy theme set glassy-light
 Do not use `omarchy theme install <url>` for these: Omarchy drops Lua files and terminal configs from a
 theme installed that way, and Glassy needs both.
 
+## Settings
+
+A small panel tunes the look: **Appearance** (dark or light), **Corners**, **Shadow**, **Glass**, **Blur** and
+which side the window **Buttons** are on, with a reset. It is an Omarchy shell plugin that the installer
+copies in but does not turn on. Turn it on, and it puts an icon on the bar:
+
+```bash
+omarchy plugin enable io.github.bmaltais.glassy --section right
+```
+
+![Glassy settings](docs/settings.jpg)
+
+`omarchy-shell io.github.bmaltais.glassy toggle` opens it from a key binding. In the panel, the arrow keys (or
+`j` `k` `h` `l`) move between rows and change values, Enter presses, Esc closes. If no Glassy theme is on, it
+says so and offers to switch to one.
+
+The values are kept in `~/.config/omatosh/glassy.conf` (it follows `XDG_CONFIG_HOME`), plain `key = value` lines
+that you can edit or script, and `omarchy update` and a reinstall leave them alone:
+
+```
+corners = 18      pixels, 0 to 28
+shadow = 50       0 to 100
+glass = 50        0 to 100
+blur = 50         0 to 100
+buttons = left    left or right
+```
+
+50 is the look as designed, 0 is none (no shadow, solid, no blur) and 100 is about twice. A missing file, a
+missing key or a bad value is that key's default, with no config error. `plugin/glassy-settings` (also
+installed with the plugin) reads and writes the file: `glassy-settings set glass 70`, `glassy-settings reset`.
+Appearance is not in the file; it is the theme in use (`omarchy theme set glassy-light`).
+
+Notes:
+
+- Glass sets how see-through the terminals and the titlebars are, and never past where the theme's text keeps a
+  4.5:1 contrast over both a black and a white backdrop (an opacity of 0.54). Windows of other apps get their
+  see-through look from Omarchy's own Glassy window toggle, which this does not change.
+- Blur 0 turns Hyprland's blur off. A setting never turns blur or shadows on under Omarchy's no-animations toggle.
+- Ghostty follows a change at once. foot reads its settings for new windows only.
+- The terminal settings reach the themes through small files in `~/.config/omatosh/` that the themes include;
+  the installer makes them, and the panel rewrites them.
+
 ## Update
 
 `git pull && ./install.sh`, then `omarchy theme set glassy` again to load it.
@@ -40,7 +82,8 @@ theme installed that way, and Glassy needs both.
 ```
 
 If a Glassy theme is active it first switches back to the theme you had when you installed, then
-removes the Glassy folders and nothing else. If switching back fails it says so and removes nothing.
+removes the Glassy folders, the settings panel and the terminal files it made, and nothing else. Your
+settings file is kept. If switching back fails it says so and removes nothing.
 
 ## How it works
 
@@ -61,9 +104,10 @@ toggle and software rendering still turn it off.
 
 ## Testing
 
-`scripts/check` runs in under a second and needs no compositor. `tests/all.sh` runs everything in a
+`scripts/check` runs in a few seconds and needs no compositor. `tests/all.sh` runs everything in a
 private Hyprland inside a headless sway, with its own home folder: it never touches your session.
-See `tests/session.sh` for how to write a scenario.
+It also runs the real Omarchy shell in that session (guarded against power, lock and sign-out commands) and
+drives the settings panel with a virtual pointer and keyboard. See `tests/session.sh` for how to write a scenario.
 
 ## Licence
 

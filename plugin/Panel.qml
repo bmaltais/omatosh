@@ -364,7 +364,8 @@ Panel {
           width: parent.width
           spacing: Style.space(8)
           Text {
-            width: parent.width
+            x: Style.space(8)
+            width: parent.width - Style.space(16)
             textFormat: Text.PlainText
             wrapMode: Text.WordWrap
             text: strings.t("glassy.inactiveHint")
@@ -373,6 +374,7 @@ Panel {
             font.pixelSize: Style.font.bodySmall
           }
           Button {
+            x: Style.space(8)
             text: root.switching ? strings.t("glassy.switching") : strings.t("glassy.switch")
             bordered: true
             foreground: root.foreground
@@ -408,7 +410,8 @@ Panel {
         }
 
         Text {
-          width: parent.width
+          x: Style.space(8)
+          width: parent.width - Style.space(16)
           textFormat: Text.PlainText
           wrapMode: Text.WordWrap
           text: root.saveFailed ? strings.t("glassy.failed") : strings.t("glassy.terminals")
