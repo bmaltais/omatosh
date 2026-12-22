@@ -3,7 +3,16 @@
 # into ~/.config/omarchy/plugins. Safe to run again: that is also how you update, and your settings
 # file (~/.config/omatosh/glassy.conf) is never touched. It switches neither theme nor plugin; it
 # prints the commands that do. Needs no root.
+# --files-only prints no hints. Turning the panel on and off is ./extras (omalook uses it).
 set -eu
+
+files_only=0
+for arg in "$@"; do
+  case $arg in
+    --files-only) files_only=1 ;;
+    *) echo "usage: install.sh [--files-only]" >&2; exit 1 ;;
+  esac
+done
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 dest=$HOME/.config/omarchy/themes
@@ -65,6 +74,10 @@ active=$(cat "$HOME/.local/state/omarchy/current/theme.name" 2>/dev/null || true
 if [[ -n $active && ! -f $dest/$active/$marker ]]; then
   mkdir -p "$state"
   echo "$active" >"$state/previous-theme"
+fi
+
+if ((files_only)); then
+  exit 0
 fi
 
 echo

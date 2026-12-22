@@ -4,6 +4,7 @@
 # removed. Your settings file (~/.config/omatosh/glassy.conf) is kept.
 set -eu
 
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 dest=$HOME/.config/omarchy/themes
 plugin_id=io.github.bmaltais.glassy
 plugin_dest=$HOME/.config/omarchy/plugins/$plugin_id
@@ -42,7 +43,7 @@ rmdir "$state" 2>/dev/null || true
 
 # The settings panel: off, then gone. The shell may not be running; the plugin is removed either way.
 if [[ -f $plugin_dest/$marker ]]; then
-  omarchy plugin disable "$plugin_id" >/dev/null 2>&1 || true
+  "$here/extras" off all
   rm -rf "${plugin_dest:?}"
   echo "removed the settings panel"
 fi

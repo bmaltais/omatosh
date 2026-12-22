@@ -72,6 +72,12 @@ Notes:
 - The terminal settings reach the themes through small files in `~/.config/omatosh/` that the themes include;
   the installer makes them, and the panel rewrites them.
 
+## Extras on their own
+
+The settings panel is the one extra. `./extras on panel` enables it on the bar, `./extras off panel` disables it
+(the plugin and themes stay), `./extras status` says which. `./install.sh --files-only` installs the themes and the
+plugin and prints no hints. `omalook` uses these to switch the whole look in one step.
+
 ## Update
 
 `git pull && ./install.sh`, then `omarchy theme set glassy` again to load it.

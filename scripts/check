@@ -203,9 +203,12 @@ chmod 000 "$home/.config/omatosh"
 gs set corners 9 2>/dev/null && fail "settings: wrote into an unwritable folder"
 chmod 755 "$home/.config/omatosh"
 
+# ---- ./extras and install.sh --files-only
+"$root/tests/extras.sh" || failed=1
+
 # ---- shell scripts
 if command -v shellcheck >/dev/null; then
-  shellcheck "$root/install.sh" "$root/uninstall.sh" "$root/scripts/check" "$root/plugin/glassy-settings" "$root"/tests/*.sh || failed=1
+  shellcheck "$root/install.sh" "$root/uninstall.sh" "$root/extras" "$root/scripts/check" "$root/plugin/glassy-settings" "$root"/tests/*.sh || failed=1
 fi
 
 ((failed == 0)) && echo "check: ok" || echo "check: FAILED"

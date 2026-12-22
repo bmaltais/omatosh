@@ -1,0 +1,80 @@
+#!/bin/bash
+# The opt-in extras of the Glassy look, one name each, turned on and off on their own:
+#   panel   the Glassy settings panel (the plugin install.sh copies): enabled on the bar, or disabled
+# Usage: extras on NAME...|all     turn on (the plugin files must be installed: ./install.sh)
+#        extras off NAME...|all    turn off; the plugin folder and the themes stay (uninstall.sh removes them)
+#        extras status [NAME...]   one line per extra: "NAME on" or "NAME off"
+#        extras check NAME...      refuse (exit 1) when a folder of ours belongs to somebody else; changes nothing
+# install.sh prints the command that turns the panel on, uninstall.sh calls `extras off all`, and omalook calls all
+# of these. Your settings (~/.config/omatosh/glassy.conf) are never touched.
+set -eu
+
+plugin_id=io.github.bmaltais.glassy
+plugin_dest=$HOME/.config/omarchy/plugins/$plugin_id
+marker=.omatosh
+all=(panel)
+
+usage() {
+  echo "usage: extras on NAME...|all | off NAME...|all | status [NAME...] | check NAME..." >&2
+  echo "names: ${all[*]}" >&2
+  exit 1
+}
+
+# ---------------------------------------------------------------- panel
+panel_check() {
+  [[ ! -e $plugin_dest || -f $plugin_dest/$marker ]] && return 0
+  echo "extras: $plugin_dest exists and is not an omatosh plugin; not touching it." >&2
+  echo "extras: move or rename it, then run this again." >&2
+  exit 1
+}
+panel_status() {
+  [[ -f $plugin_dest/$marker ]] || return 1
+  [[ $(omarchy-shell shell listPlugins 2>/dev/null | jq -r --arg id "$plugin_id" '.[] | select(.id == $id) | .enabled' 2>/dev/null) == true ]]
+}
+panel_on() {
+  if [[ ! -f $plugin_dest/$marker ]]; then
+    echo "extras: the settings panel is not installed; run ./install.sh first." >&2
+    return 1
+  fi
+  # The running shell has to know the folder before it can enable it. Best effort: with no shell running, the
+  # enable fails and says what to run later.
+  omarchy-shell -q shell rescanPlugins >/dev/null 2>&1 || true
+  if omarchy plugin enable "$plugin_id" --section right; then
+    echo "enabled the settings panel (an icon on the bar; also: omarchy-shell $plugin_id toggle)"
+  else
+    echo "extras: could not enable it. Start the Omarchy shell, then run: omarchy plugin enable $plugin_id --section right" >&2
+    return 1
+  fi
+}
+panel_off() {
+  [[ -f $plugin_dest/$marker ]] || return 0
+  omarchy plugin disable "$plugin_id" >/dev/null 2>&1 || true
+}
+
+# ---------------------------------------------------------------- main
+valid() { local n; for n in "${all[@]}"; do [[ $n == "$1" ]] && return 0; done; return 1; }
+
+action=${1:-}
+[[ -n $action ]] || usage
+shift
+names=()
+for arg in "$@"; do
+  if [[ $arg == all ]]; then
+    names+=("${all[@]}")
+  elif valid "$arg"; then
+    names+=("$arg")
+  else
+    echo "extras: unknown extra '$arg'" >&2
+    usage
+  fi
+done
+[[ $action == status && ${#names[@]} -eq 0 ]] && names=("${all[@]}")
+[[ $action == status || ${#names[@]} -gt 0 ]] || usage
+
+case $action in
+  check) for name in "${names[@]}"; do "${name}_check"; done ;;
+  on) for name in "${names[@]}"; do "${name}_check"; done; for name in "${names[@]}"; do "${name}_on"; done ;;
+  off) for name in "${names[@]}"; do "${name}_off"; done ;;
+  status) for name in "${names[@]}"; do if "${name}_status"; then echo "$name on"; else echo "$name off"; fi; done ;;
+  *) usage ;;
+esac
