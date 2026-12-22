@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "name": "macos",
+  "title": "macOS look (omatosh, Glassy)",
+  "marker": ".omatosh",
+  "themes": {"dark": "glassy", "light": "glassy-light"},
+  "source": {"git": "https://github.com/bmaltais/omatosh"},
+  "install": ["./install.sh", "--files-only"],
+  "uninstall": ["./uninstall.sh"],
+  "previousState": "extras",
+  "extras": {
+    "command": ["./extras"],
+    "available": [
+      {"name": "panel", "description": "the Glassy settings panel, an icon on the bar", "default": true}
+    ]
+  }
+}
