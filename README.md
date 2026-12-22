@@ -80,6 +80,11 @@ plugin of that id is somebody else's, `panel off`), and `./extras previous-theme
 back to. `./install.sh --files-only` installs the themes and the
 plugin and prints no hints. `omalook` uses these to switch the whole look in one step.
 
+omatosh sets no StartBar keys itself, so it has nothing to declare. But with omalook, **your tweaks of StartBar's settings
+(icon alignment, position, opacity) are kept for this look**: a change made while the macOS look is on comes back the next
+time you `omalook set macos`, and the Windows look and stock keep their own. The rules and limits are in omalook's README,
+"Your tweaks are remembered per look".
+
 ## Update
 
 `git pull && ./install.sh`, then `omarchy theme set glassy` again to load it.
