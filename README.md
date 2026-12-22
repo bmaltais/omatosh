@@ -4,6 +4,9 @@ Glassy: windows that look and act more like recent macOS, on [Omarchy](https://o
 It is two ordinary Omarchy themes (dark and light) and an install script. Nothing of Omarchy's is
 edited, so `omarchy update` keeps working.
 
+*Not affiliated with, endorsed by or sponsored by Apple. macOS is a trademark of Apple Inc. omatosh uses no Apple
+wallpaper, font, icon, sound or logo; the name only says what the look is going for.*
+
 ![Glassy dark](docs/glassy-dark.jpg)
 ![Glassy light](docs/glassy-light.jpg)
 
