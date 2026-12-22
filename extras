@@ -3,7 +3,10 @@
 #   panel   the Glassy settings panel (the plugin install.sh copies): enabled on the bar, or disabled
 # Usage: extras on NAME...|all     turn on (the plugin files must be installed: ./install.sh)
 #        extras off NAME...|all    turn off; the plugin folder and the themes stay (uninstall.sh removes them)
-#        extras status [NAME...]   one line per extra: "NAME on" or "NAME off"
+#        extras status [NAME...]   one line per extra: "NAME off", or "NAME on ours" (the panel is enabled and the plugin
+#                                  folder is ours: it carries our .omatosh marker). A plugin of our id with no marker is
+#                                  somebody else's: "NAME on" with no "ours"
+#        extras previous-theme     the theme install.sh recorded as the one to go back to (nothing if none)
 #        extras check NAME...      refuse (exit 1) when a folder of ours belongs to somebody else; changes nothing
 # install.sh prints the command that turns the panel on, uninstall.sh calls `extras off all`, and omalook calls all
 # of these. Your settings (~/.config/omatosh/glassy.conf) are never touched.
@@ -15,7 +18,7 @@ marker=.omatosh
 all=(panel)
 
 usage() {
-  echo "usage: extras on NAME...|all | off NAME...|all | status [NAME...] | check NAME..." >&2
+  echo "usage: extras on NAME...|all | off NAME...|all | status [NAME...] | check NAME... | previous-theme" >&2
   echo "names: ${all[*]}" >&2
   exit 1
 }
@@ -27,9 +30,12 @@ panel_check() {
   echo "extras: move or rename it, then run this again." >&2
   exit 1
 }
+# Prints "ours" when the enabled plugin is ours (marker), "on" when it is enabled but the folder is somebody else's;
+# nothing when it is not enabled.
 panel_status() {
-  [[ -f $plugin_dest/$marker ]] || return 1
-  [[ $(omarchy-shell shell listPlugins 2>/dev/null | jq -r --arg id "$plugin_id" '.[] | select(.id == $id) | .enabled' 2>/dev/null) == true ]]
+  [[ -e $plugin_dest ]] || return 0
+  [[ $(omarchy-shell shell listPlugins 2>/dev/null | jq -r --arg id "$plugin_id" '.[] | select(.id == $id) | .enabled' 2>/dev/null) == true ]] || return 0
+  if [[ -f $plugin_dest/$marker ]]; then echo ours; else echo on; fi
 }
 panel_on() {
   if [[ ! -f $plugin_dest/$marker ]]; then
@@ -68,6 +74,10 @@ for arg in "$@"; do
     usage
   fi
 done
+if [[ $action == previous-theme ]]; then
+  cat "${XDG_STATE_HOME:-$HOME/.local/state}/omatosh/previous-theme" 2>/dev/null || true
+  exit 0
+fi
 [[ $action == status && ${#names[@]} -eq 0 ]] && names=("${all[@]}")
 [[ $action == status || ${#names[@]} -gt 0 ]] || usage
 
@@ -75,6 +85,14 @@ case $action in
   check) for name in "${names[@]}"; do "${name}_check"; done ;;
   on) for name in "${names[@]}"; do "${name}_check"; done; for name in "${names[@]}"; do "${name}_on"; done ;;
   off) for name in "${names[@]}"; do "${name}_off"; done ;;
-  status) for name in "${names[@]}"; do if "${name}_status"; then echo "$name on"; else echo "$name off"; fi; done ;;
+  status)
+    for name in "${names[@]}"; do
+      case $("${name}_status" || true) in
+        ours) echo "$name on ours" ;;
+        on) echo "$name on" ;;
+        *) echo "$name off" ;;
+      esac
+    done
+    ;;
   *) usage ;;
 esac

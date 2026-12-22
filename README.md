@@ -75,7 +75,9 @@ Notes:
 ## Extras on their own
 
 The settings panel is the one extra. `./extras on panel` enables it on the bar, `./extras off panel` disables it
-(the plugin and themes stay), `./extras status` says which. `./install.sh --files-only` installs the themes and the
+(the plugin and themes stay), `./extras status` says which (`panel on ours` when the plugin is ours, `panel on` when the
+plugin of that id is somebody else's, `panel off`), and `./extras previous-theme` prints the theme `install.sh` recorded as the one to go
+back to. `./install.sh --files-only` installs the themes and the
 plugin and prints no hints. `omalook` uses these to switch the whole look in one step.
 
 ## Update
