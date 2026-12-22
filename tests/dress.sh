@@ -161,6 +161,8 @@ assert dc.glass_contrast(colours["foreground"], colours["background"], colours["
 PY
 env -i PATH="/usr/bin" HOME="$home" LANG=C.UTF-8 OMATOSH_NO_APPLY=1 "$root/plugin/glassy-settings" reset >/dev/null 2>&1
 rm -rf "$themes/cream" "$themes/macos-cream" "$themes/bright" "$themes/macos-bright"
+env -i PATH="/usr/bin" HOME="$home" LANG=C.UTF-8 "$root/plugin/glassy-settings" sync >/dev/null 2>&1 || fail "glassy-settings sync failed"
+{ [[ ! -e $cfg/foot-macos-cream.ini && ! -e $cfg/ghostty-macos-bright.conf && -f $cfg/foot-macos-dusk.ini && -f $cfg/foot-glassy.ini ]]; } || fail "sync: the files of a dressed theme that is gone stay, or another theme's were removed"
 
 # ---- idempotent: the same bytes again, no temporary folder
 tree_a=$(tree_sum "$d")
@@ -269,6 +271,9 @@ echo other >"$home/.local/state/omarchy/current/theme.name"
 { run --remove macos-two >/dev/null 2>&1 && [[ ! -e $themes/macos-two ]]; } || fail "--remove macos-two (the full name) did not work"
 [[ -d $themes/two || ! -e $themes/two ]] || fail "--remove touched a source"
 run --remove ../x >/dev/null 2>&1 && fail "--remove accepted a path"
+# --remove names the folder the way dress does: "Frost Night" was dressed as macos-frost-night when the folder is lowercased
+mk frost-night "#1e222a" "#abb2bf" "#61afef"
+run "Frost Night" >/dev/null 2>&1 && run --remove "Frost Night" >/dev/null 2>&1 && [[ ! -e $themes/macos-frost-night ]] || fail "--remove \"Frost Night\" did not remove macos-frost-night"
 run >/dev/null 2>&1 && fail "no arguments were accepted"
 
 # ---- --list: the text is unchanged, and --json gives the same facts as records (names with spaces and a +, kept exact)
@@ -373,12 +378,21 @@ grep -q 'mode = "dark"' "$themes/macos-loose/colors.toml" || fail "mode \"Light\
 new_home h
 mk dusk "#1e222a" "#abb2bf" "#61afef"
 mkdir -p "$themes/.macos-dusk.ab3_x9kq" "$themes/.macos-other.old.77" "$themes/.macos-fresh.abc"
+# only a folder holding our marker (a regular file) is ours: a crashed stage and a rollback folder have it
+touch "$themes/.macos-dusk.ab3_x9kq/.omatosh" "$themes/.macos-other.old.77/.omatosh"
 mkdir -p "$themes/.macos-mine.notours"; touch -d "2 hours ago" "$themes/.macos-mine.notours"
+# a hidden folder of the user's whose name looks like a stage name (8 characters after the dot), with no marker, or a symlinked one
+mkdir -p "$themes/.macos-sonoma.20241231" "$themes/.macos-linked.abcd1234"
+echo mine >"$themes/.macos-sonoma.20241231/notes.txt"
+ln -s /etc/hostname "$themes/.macos-linked.abcd1234/.omatosh"
+touch -d '2 days ago' "$themes/.macos-sonoma.20241231" "$themes/.macos-linked.abcd1234"
 touch -d '2 hours ago' "$themes/.macos-dusk.ab3_x9kq" "$themes/.macos-other.old.77"
 run dusk >/dev/null 2>&1 || fail "dress with leftovers failed"
 { [[ ! -e $themes/.macos-dusk.ab3_x9kq && ! -e $themes/.macos-other.old.77 ]]; } || fail "a stale temporary folder was left"
 [[ -d $themes/.macos-fresh.abc ]] || fail "a fresh temporary folder (maybe a run in progress) was removed"
 [[ -d $themes/.macos-mine.notours ]] || fail "a user dot-folder was removed"; rm -rf "$themes/.macos-mine.notours"
+{ [[ -f $themes/.macos-sonoma.20241231/notes.txt ]] && [[ -d $themes/.macos-linked.abcd1234 ]]; } || fail "a user's hidden folder with a stage-like name (no marker, or a symlinked one) was swept"
+rm -rf "$themes/.macos-sonoma.20241231" "$themes/.macos-linked.abcd1234"
 run --list | grep -q 'fresh' && fail "list: a temporary folder is listed as a dressed theme"
 
 # ---- the Lua modules of a dressed theme: flagged when old, refreshed on request (install.sh does)

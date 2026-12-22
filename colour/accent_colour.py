@@ -1,4 +1,4 @@
-"""The colour logic of `omadows accent`, with no files of the theme touched.
+"""The colour logic of the `accent` and `dress` commands (shared by the Omarchy looks), with no files of the theme touched.
 
 pick_dominant   the most vibrant colour of a picture: saturation-weighted hue buckets, deterministic
 adjust_lightness  the same hue, lighter or darker until it reads on a background (WCAG contrast ratio)

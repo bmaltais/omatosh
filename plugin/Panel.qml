@@ -27,6 +27,8 @@ Panel {
   property var values: defaults
   property string theme: ""
   // A dressed theme (./dress makes macos-THEME) is a Glassy theme too: the sliders apply to it; Appearance does not, as its mode is the theme's own.
+  // Matched by the name prefix, as QML cannot cheaply look for the .dressed file: a community theme named macos-something is taken for one,
+  // and the sliders then change terminal files it does not include.
   readonly property bool dressed: theme.indexOf("macos-") === 0
   readonly property bool glassyOn: theme === "glassy" || theme === "glassy-light" || dressed
   readonly property bool isDefault: {
@@ -40,10 +42,12 @@ Panel {
   readonly property var rows: ["appearance", "corners", "shadow", "glass", "blur", "buttons", "reset"]
   property int cursor: 0
   property bool cursorActive: false
-  readonly property string cursorRow: rows[cursor]
+  // The Appearance row is hidden on a dressed theme, so the cursor never rests on it.
+  readonly property int firstRow: dressed ? 1 : 0
+  readonly property string cursorRow: rows[Math.max(cursor, firstRow)]
 
   function moveCursor(delta) {
-    cursor = Math.max(0, Math.min(rows.length - 1, cursor + delta))
+    cursor = Math.max(firstRow, Math.min(rows.length - 1, Math.max(cursor, firstRow) + delta))
   }
 
   function setCursorTo(name) {

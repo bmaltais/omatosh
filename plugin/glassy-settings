@@ -128,11 +128,13 @@ theme_floor() { # theme_floor FG SURFACE BR
 # The themes ./dress made (macos-*, with our marker and a .dressed of the macos look) include files of their own, named after
 # the folder: the designed opacity of their mode, and for a light one the base colour of its own surface.
 write_dressed_terminals() {
-  local dir theme mode surface text floor rgb_surface rgb_text
+  local dir theme mode surface text floor rgb_surface rgb_text file
+  local -A kept=()
   for dir in "$HOME/.config/omarchy/themes"/macos-*/; do
     [[ -f $dir.omatosh && -f $dir.dressed && ! -L $dir.dressed && -f $dir/colors.toml ]] || continue
     grep -q '"look": "macos"' "$dir.dressed" || continue
     theme=$(basename "$dir")
+    kept[$theme]=1
     mode=$(sed -n 's/^mode = "\(light\|dark\)"$/\1/p' "$dir/colors.toml")
     surface=$(sed -n 's/^background = "#\([0-9a-f]\{6\}\)"$/\1/p' "$dir/colors.toml")
     text=$(sed -n 's/^foreground = "#\([0-9a-f]\{6\}\)"$/\1/p' "$dir/colors.toml")
@@ -146,6 +148,16 @@ write_dressed_terminals() {
       floor=$(theme_floor "$rgb_text" "$rgb_surface" 0.8)
       write_theme_terminals "$theme" "${designed[glassy]}" "" "$floor" || return 1
     fi
+  done
+  # the files of a dressed theme whose folder is gone (removed by hand, or by omalook) are not wanted any more
+  for file in "$conf_home"/foot-macos-*.ini "$conf_home"/ghostty-macos-*.conf; do
+    [[ -e $file ]] || continue
+    theme=$(basename "$file")
+    theme=${theme#foot-}
+    theme=${theme#ghostty-}
+    theme=${theme%.ini}
+    theme=${theme%.conf}
+    [[ -n ${kept[$theme]:-} ]] || rm -f "$file"
   done
 }
 

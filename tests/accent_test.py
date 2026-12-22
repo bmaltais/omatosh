@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The colour logic of `omadows accent` (colour/accent_colour.py) on small pictures made with ImageMagick. No other file is touched."""
+"""The colour logic of the `accent` command (colour/accent_colour.py) on small pictures made with ImageMagick. No other file is touched."""
 import subprocess
 import sys
 import tempfile

@@ -198,13 +198,18 @@ def refuse_unless_ours(target):
 
 
 def sweep_stale():
-    """Remove the temporary folders (.macos-*) an earlier run left behind when it crashed."""
+    """Remove the temporary folders (.macos-*) an earlier run left behind when it crashed.
+
+    Only a folder that holds our marker (a regular file, first thing written into a stage, and kept in the folder it becomes, so the
+    rollback folder swap_in makes carries it too) and has a stage or rollback name: a hidden folder of the user's is never touched."""
     if not THEMES.is_dir():
         return
     ours = re.compile(rf"^\.{PREFIX}.+\.([a-z0-9_]{{8}}|old\.[0-9]+)$", re.I)  # mkdtemp stage / swap_in rollback names only
     for folder in THEMES.glob(f".{PREFIX}*"):
         try:
-            if ours.match(folder.name) and is_dir(folder) and time.time() - folder.stat().st_mtime > STALE_SECONDS:
+            marker = folder / MARKER
+            if (ours.match(folder.name) and is_dir(folder) and marker.is_file() and not marker.is_symlink()
+                    and time.time() - folder.stat().st_mtime > STALE_SECONDS):
                 shutil.rmtree(folder, ignore_errors=True)
         except OSError:
             pass
@@ -275,13 +280,13 @@ def make(name, force_mode, accent=KEEP):
     try:
         stage = Path(tempfile.mkdtemp(dir=THEMES, prefix=f".{target.name}."))
         stage.chmod(0o755)
+        (stage / MARKER).write_text(f"Made by omatosh dress from {folder_name}. ./dress --remove {folder_name} or uninstall.sh removes this folder.\n")  # first: sweep_stale only removes folders that have it
         (stage / "colors.toml").write_text(df.colors_toml(palette))
         (stage / "hyprland.lua").write_text(df.hyprland_lua(palette, f"Glassy, dressed from {folder_name} ({palette['mode']})"))
         (stage / "foot.ini").write_text(df.foot_ini(palette, target.name))
         (stage / "ghostty.conf").write_text(df.ghostty_conf(palette, target.name))
         for module in LUA_MODULES:
             shutil.copyfile(HERE / "lua" / module, stage / module)
-        (stage / MARKER).write_text(f"Made by omatosh dress from {folder_name}. ./dress --remove {folder_name} or uninstall.sh removes this folder.\n")
         for rel, absolute in plan:
             link = stage / rel
             link.parent.mkdir(parents=True, exist_ok=True)
@@ -427,9 +432,13 @@ def refresh_modules():
         for module in modules_stale(folder):
             fd, tmp = tempfile.mkstemp(dir=folder, prefix=f".{module}.")
             os.close(fd)
-            shutil.copyfile(HERE / "lua" / module, tmp)
-            os.chmod(tmp, 0o644)
-            os.replace(tmp, folder / module)
+            try:
+                shutil.copyfile(HERE / "lua" / module, tmp)
+                os.chmod(tmp, 0o644)
+                os.replace(tmp, folder / module)
+            except BaseException:
+                Path(tmp).unlink(missing_ok=True)
+                raise
             print(f"{folder.name}: {module} brought up to date")
             changed += 1
     if not changed:
@@ -497,7 +506,8 @@ def list_dressed(as_json=False):
 
 def remove(name):
     check_name(name)
-    for candidate in (PREFIX + name, name):
+    lowered = name.lower().replace(" ", "-")  # the rule dress applies when a theme folder is not found by its exact name
+    for candidate in dict.fromkeys((PREFIX + name, name, PREFIX + lowered, lowered)):
         folder = THEMES / candidate
         if any(f == folder for f, _ in dressed_themes()):
             break
