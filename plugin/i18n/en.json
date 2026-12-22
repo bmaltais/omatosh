@@ -14,6 +14,7 @@
   "glassy.right": "Right",
   "glassy.pixels": "%1 px",
   "glassy.active": "Glassy %1 is on",
+  "glassy.dressed": "Dressed theme %1 is on",
   "glassy.inactive": "A Glassy theme is not on",
   "glassy.inactiveHint": "These settings only change a Glassy theme.",
   "glassy.switch": "Switch to Glassy",

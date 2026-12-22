@@ -4,6 +4,9 @@
 # file (~/.config/omatosh/glassy.conf) is never touched. It switches neither theme nor plugin; it
 # prints the commands that do. Needs no root.
 # --files-only prints no hints. Turning the panel on and off is ./extras (omalook uses it).
+# Any other Omarchy theme can wear the look too: ./dress THEME makes macos-THEME (a dressed theme). ./accent (not an install
+# flag) makes the accent follow the wallpaper, in the look's own themes and in dressed ones; a reinstall puts the colour you set
+# back into the new theme files and brings the Lua module of the dressed themes up to date (./dress --refresh-modules).
 set -eu
 
 files_only=0
@@ -68,6 +71,14 @@ rm -rf "${plugin_dest:?}"
 mv "$stage" "$plugin_dest"
 stage=
 echo "installed the settings panel"
+
+# An accent colour you set with ./accent survives the reinstall: it is written into the fresh theme files again.
+if [[ -f $state/accent.json ]]; then
+  "$here/accent" --reapply || echo "install: could not put your accent colour back; run ./accent --status, or ./accent --reset." >&2
+fi
+
+# The dressed themes carry their own copy of glassy.lua: bring them up to date with this checkout.
+"$here/dress" --refresh-modules >/dev/null || echo "install: could not refresh the module of the dressed themes; run ./dress --refresh-modules" >&2
 
 # Remember the theme to go back to: the active one, unless it is a Glassy theme.
 active=$(cat "$HOME/.local/state/omarchy/current/theme.name" 2>/dev/null || true)

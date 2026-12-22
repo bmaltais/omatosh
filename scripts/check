@@ -206,6 +206,12 @@ chmod 755 "$home/.config/omatosh"
 # ---- ./extras and install.sh --files-only
 "$root/tests/extras.sh" || failed=1
 
+# ---- ./dress and ./accent: the colour rules, and the commands in scratch homes with stub commands
+python3 -I "$root/tests/dress_test.py" >"$scratch/dress_test.out" 2>&1 || { cat "$scratch/dress_test.out"; fail "tests/dress_test.py"; }
+python3 -I "$root/tests/accent_test.py" >"$scratch/accent_test.out" 2>&1 || { cat "$scratch/accent_test.out"; fail "tests/accent_test.py"; }
+"$root/tests/dress.sh" || failed=1
+"$root/tests/accent.sh" || failed=1
+
 # ---- shell scripts
 if command -v shellcheck >/dev/null; then
   shellcheck "$root/install.sh" "$root/uninstall.sh" "$root/extras" "$root/scripts/check" "$root/plugin/glassy-settings" "$root"/tests/*.sh || failed=1

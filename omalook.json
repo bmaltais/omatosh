@@ -8,6 +8,7 @@
   "install": ["./install.sh", "--files-only"],
   "uninstall": ["./uninstall.sh"],
   "previousState": "extras",
+  "dress": {"command": ["./dress"], "accentCommand": ["./accent"]},
   "extras": {
     "command": ["./extras"],
     "available": [

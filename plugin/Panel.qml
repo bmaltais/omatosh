@@ -26,7 +26,9 @@ Panel {
   readonly property var defaults: ({ corners: 18, shadow: 50, glass: 50, blur: 50, buttons: "left" })
   property var values: defaults
   property string theme: ""
-  readonly property bool glassyOn: theme === "glassy" || theme === "glassy-light"
+  // A dressed theme (./dress makes macos-THEME) is a Glassy theme too: the sliders apply to it; Appearance does not, as its mode is the theme's own.
+  readonly property bool dressed: theme.indexOf("macos-") === 0
+  readonly property bool glassyOn: theme === "glassy" || theme === "glassy-light" || dressed
   readonly property bool isDefault: {
     for (var key in defaults) if (values[key] !== defaults[key]) return false
     return true
@@ -52,7 +54,7 @@ Panel {
   // Left and right: a slider's value, or the other choice of a pair.
   function adjust(delta) {
     var row = cursorRow
-    if (row === "appearance") { if (glassyOn) setTheme(delta > 0 ? "glassy-light" : "glassy") }
+    if (row === "appearance") { if (glassyOn && !dressed) setTheme(delta > 0 ? "glassy-light" : "glassy") }
     else if (row === "buttons") { if (glassyOn) change("buttons", delta > 0 ? "right" : "left") }
     else if (row === "corners" || row === "shadow" || row === "glass" || row === "blur") {
       if (!glassyOn) return
@@ -329,7 +331,7 @@ Panel {
         PanelHero {
           width: parent.width
           title: strings.t("glassy.title")
-          meta: root.glassyOn ? strings.t("glassy.active").arg(root.theme === "glassy" ? strings.t("glassy.dark") : strings.t("glassy.light")) : strings.t("glassy.inactive")
+          meta: root.dressed ? strings.t("glassy.dressed").arg(root.theme.slice(6)) : root.glassyOn ? strings.t("glassy.active").arg(root.theme === "glassy" ? strings.t("glassy.dark") : strings.t("glassy.light")) : strings.t("glassy.inactive")
           foreground: root.foreground
           fontFamily: root.fontFamily
           iconComponent: Component {
@@ -388,7 +390,7 @@ Panel {
         }
 
         ChoiceRow {
-          visible: root.glassyOn
+          visible: root.glassyOn && !root.dressed
           name: "appearance"
           label: strings.t("glassy.appearance")
           options: [{ value: "glassy", label: strings.t("glassy.dark") }, { value: "glassy-light", label: strings.t("glassy.light") }]

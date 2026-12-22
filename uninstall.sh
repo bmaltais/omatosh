@@ -1,5 +1,5 @@
 #!/bin/bash
-# Removes the Glassy themes and the settings panel, and nothing else. If a Glassy theme is active,
+# Removes the Glassy themes (and the themes ./dress made, macos-*) and the settings panel, and nothing else. If a Glassy theme is active,
 # switches back first to the theme that was active when you installed; if that fails, nothing is
 # removed. Your settings file (~/.config/omatosh/glassy.conf) is kept.
 set -eu
@@ -38,7 +38,7 @@ for name in "${ours[@]}"; do
   echo "removed $name"
 done
 ((${#ours[@]} > 0)) || echo "uninstall: no omatosh themes in $dest"
-rm -f "$state/previous-theme"
+rm -f "$state/previous-theme" "$state/accent.json" # the themes, with the accent written in them, are gone
 rmdir "$state" 2>/dev/null || true
 
 # The settings panel: off, then gone. The shell may not be running; the plugin is removed either way.
@@ -49,6 +49,9 @@ if [[ -f $plugin_dest/$marker ]]; then
 fi
 
 # The terminal files the themes included. The settings file stays.
+for name in "${ours[@]}"; do
+  rm -f "$settings/foot-$name.ini" "$settings/ghostty-$name.conf"
+done
 rm -f "$settings"/foot-glassy.ini "$settings"/foot-glassy-light.ini "$settings"/ghostty-glassy.conf "$settings"/ghostty-glassy-light.conf
 if [[ -f $settings/glassy.conf ]]; then
   echo "kept your settings: $settings/glassy.conf (delete it to forget them)"

@@ -73,7 +73,7 @@ write_settings() {
 }
 
 # ---- the terminals
-# Each Glassy theme includes its own two files from this folder, so a setting reaches the terminals
+# Each Glassy theme (and each dressed one, see below) includes its own two files from this folder, so a setting reaches the terminals
 # without the installed theme being edited, and `omarchy theme set` regenerating the theme cannot lose it.
 # Designed opacity (the theme's own) and base colour of the light Ghostty, which see below.
 declare -A designed=([glassy]=0.62 [glassy-light]=0.73)
@@ -85,28 +85,76 @@ GLASS_FLOOR=0.54 # the theme foreground keeps 4.5:1 over a black and a white bac
 # exactly the base the theme was tuned with.
 BASE_EXPONENT=0.535
 
-write_terminals() {
-  local theme o line
-  for theme in glassy glassy-light; do
-    o=$(awk -v d="${designed[$theme]}" -v g="${value[glass]}" -v f="$GLASS_FLOOR" 'BEGIN {
-      lo = d < f ? d : f
-      o = g <= 50 ? 1 - (1 - d) * g / 50 : d - (d - lo) * (g - 50) / 50
-      printf "%.2f", o }')
-    write_atomic "$conf_home/foot-$theme.ini" <<EOT || return 1
+write_theme_terminals() { # write_theme_terminals THEME DESIGNED-OPACITY [BASE-RGB [FLOOR]]: the two files the theme includes
+  local theme=$1 o
+  o=$(awk -v d="$2" -v g="${value[glass]}" -v f="${4:-$GLASS_FLOOR}" 'BEGIN {
+    lo = d < f ? d : f
+    o = g <= 50 ? 1 - (1 - d) * g / 50 : d - (d - lo) * (g - 50) / 50
+    printf "%.2f", o }')
+  write_atomic "$conf_home/foot-$theme.ini" <<EOT || return 1
 # Written by glassy-settings. The $theme theme includes this file.
 [colors-dark]
 alpha=$o
 EOT
-    {
-      echo "# Written by glassy-settings. The $theme theme includes this file."
-      echo "background-opacity = $o"
-      if [[ -n ${base[$theme]:-} ]]; then
-        # shellcheck disable=SC2086
-        awk -v o="$o" -v e="$BASE_EXPONENT" 'BEGIN { split("'"${base[$theme]}"'", c, " ");
-          printf "background = #%02x%02x%02x\n", c[1] * o ^ e + 0.5, c[2] * o ^ e + 0.5, c[3] * o ^ e + 0.5 }'
-      fi
-    } | write_atomic "$conf_home/ghostty-$theme.conf" || return 1
+  {
+    echo "# Written by glassy-settings. The $theme theme includes this file."
+    echo "background-opacity = $o"
+    if [[ -n ${3:-} ]]; then
+      # shellcheck disable=SC2086
+      awk -v o="$o" -v e="$BASE_EXPONENT" 'BEGIN { split("'"$3"'", c, " ");
+        printf "background = #%02x%02x%02x\n", c[1] * o ^ e + 0.5, c[2] * o ^ e + 0.5, c[3] * o ^ e + 0.5 }'
+    fi
+  } | write_atomic "$conf_home/ghostty-$theme.conf"
+}
+
+# The lowest opacity (at least the floor of the shipped themes) at which the text FG keeps 4.5:1 over a terminal of SURFACE
+# (each "R G B", decimal) on a black backdrop and on a white one dimmed by the theme's blur brightness BR; 1.00 when none does.
+# The same contrast the shipped themes are held to (scripts/check-colors.py), here for a dressed theme's own text.
+theme_floor() { # theme_floor FG SURFACE BR
+  awk -v fg="$1" -v bg="$2" -v br="$3" -v f="$GLASS_FLOOR" '
+    function lin(c) { c /= 255; return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ^ 2.4 }
+    function lum(r, g, b) { return 0.2126 * lin(r) + 0.7152 * lin(g) + 0.0722 * lin(b) }
+    function ratio(a, b) { return a > b ? (a + 0.05) / (b + 0.05) : (b + 0.05) / (a + 0.05) }
+    function reads(o, backdrop,   r, g, b) {
+      r = B[1] * o + backdrop * (1 - o); g = B[2] * o + backdrop * (1 - o); b = B[3] * o + backdrop * (1 - o)
+      return ratio(lum(F[1], F[2], F[3]), lum(r, g, b)) >= 4.5
+    }
+    BEGIN {
+      split(fg, F, " "); split(bg, B, " ")
+      for (n = int(f * 100 + 0.5); n < 100; n++) { o = n / 100; if (reads(o, 0) && reads(o, 255 * br)) break }
+      printf "%.2f", n / 100 }'
+}
+
+# The themes ./dress made (macos-*, with our marker and a .dressed of the macos look) include files of their own, named after
+# the folder: the designed opacity of their mode, and for a light one the base colour of its own surface.
+write_dressed_terminals() {
+  local dir theme mode surface text floor rgb_surface rgb_text
+  for dir in "$HOME/.config/omarchy/themes"/macos-*/; do
+    [[ -f $dir.omatosh && -f $dir.dressed && ! -L $dir.dressed && -f $dir/colors.toml ]] || continue
+    grep -q '"look": "macos"' "$dir.dressed" || continue
+    theme=$(basename "$dir")
+    mode=$(sed -n 's/^mode = "\(light\|dark\)"$/\1/p' "$dir/colors.toml")
+    surface=$(sed -n 's/^background = "#\([0-9a-f]\{6\}\)"$/\1/p' "$dir/colors.toml")
+    text=$(sed -n 's/^foreground = "#\([0-9a-f]\{6\}\)"$/\1/p' "$dir/colors.toml")
+    [[ -n $mode && -n $surface && -n $text ]] || continue
+    rgb_surface="$((16#${surface:0:2})) $((16#${surface:2:2})) $((16#${surface:4:2}))"
+    rgb_text="$((16#${text:0:2})) $((16#${text:2:2})) $((16#${text:4:2}))"
+    if [[ $mode == light ]]; then
+      floor=$(theme_floor "$rgb_text" "$rgb_surface" 1.0)
+      write_theme_terminals "$theme" "${designed[glassy-light]}" "$rgb_surface" "$floor" || return 1
+    else
+      floor=$(theme_floor "$rgb_text" "$rgb_surface" 0.8)
+      write_theme_terminals "$theme" "${designed[glassy]}" "" "$floor" || return 1
+    fi
   done
+}
+
+write_terminals() {
+  local theme
+  for theme in glassy glassy-light; do
+    write_theme_terminals "$theme" "${designed[$theme]}" "${base[$theme]:-}" || return 1
+  done
+  write_dressed_terminals
 }
 
 # ---- running programs

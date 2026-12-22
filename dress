@@ -1,0 +1,565 @@
+#!/usr/bin/env python3
+"""omatosh dress (experimental): dress any installed Omarchy theme in the macOS (Glassy) look.
+
+  dress THEME [--light|--dark] [--accent #rrggbb|theme]
+                                 write ~/.config/omarchy/themes/macos-THEME from the installed theme THEME. --accent uses
+                                 your colour instead of the theme's (through the same contrast rules) and is kept in .dressed:
+                                 dressing again keeps it, `--accent theme` goes back to the theme's own. ./accent sets it for
+                                 every dressed theme. --light and --dark are not kept: dressing again follows the theme's mode.
+  dress --install URL [--no-switch] [--light|--dark] [--accent #rrggbb|theme]
+                                 install a theme from a git URL with `omarchy theme install`, dress it as above, and switch
+                                 to macos-THEME when the macOS look is on now (else print the command; --no-switch
+                                 always prints it). A theme already installed is not installed again, only dressed (run
+                                 `omarchy theme update` for a newer source, then this again). Omarchy's own check of the URL
+                                 is the gate; a URL starting with `-` is refused before anything runs.
+  dress --list [--json]          the dressed themes, and whether their source changed or went away (--json: an array, for a panel)
+  dress --remove THEME           delete macos-THEME (only a folder this command made, and never the active theme)
+  dress --refresh-modules        copy the current glassy.lua over the one in the dressed themes (install.sh does)
+
+Vocabulary: THEME is an Omarchy theme (colours and wallpapers). The macOS look is what omatosh adds (glass, shape, titlebars).
+A dressed theme is an Omarchy theme rendered for the look: macos-THEME.
+
+What it writes, from a THEME in ~/.config/omarchy/themes or in Omarchy's own themes (read only, never changed):
+  colors.toml    adapted to the look (colour/dress_colour.py): surfaces tinted by the theme's background and clamped into the
+                 Glassy lightness band, the theme's accent made readable, its foreground when it reads 7:1 (and over the glass),
+                 its ANSI colours with the dull ones moved in lightness; written from parsed values
+  wallpapers     one symlink per regular file of the theme's backgrounds/ (with intros/ and loops/) and its preview.png.
+                 Never copied: their licences are the theme's. A symlink in the source is never followed.
+  hyprland.lua, foot.ini, ghostty.conf, glassy.lua, the .omatosh marker and .dressed
+  Nothing else of the source (no Lua, no shell.toml, no app files): they could fight the look.
+  The see-through settings of the terminals (~/.config/omatosh/foot-macos-THEME.ini and ghostty-macos-THEME.conf) are written
+  by plugin/glassy-settings sync, which the Glass setting rewrites too.
+
+Except with --install it never runs `omarchy`; it prints the command. Re-running rewrites the folder whole (a temporary folder, then a
+rename), so a failure leaves the old folder or none, never half of one. It touches only a folder holding a .dressed file made here.
+Names are taken as Omarchy does: a folder of exactly that name, else lowercased with spaces turned into hyphens.
+"""
+import argparse
+import filecmp
+import json
+import os
+import re
+import shutil
+import stat
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+from typing import NamedTuple
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE / "colour"))
+import accent_colour as ac  # noqa: E402
+import dress_colour as dc  # noqa: E402
+import dress_files as df  # noqa: E402
+
+LOOK = "macos"
+PREFIX = "macos-"
+MARKER = ".omatosh"
+DRESSED = ".dressed"
+LUA_MODULES = ("glassy.lua",)
+# The same extensions Omarchy picks backgrounds by (omarchy-theme-set), stills and videos.
+MEDIA = {".jpg", ".jpeg", ".png", ".gif", ".bmp", ".webp", ".mp4", ".m4v", ".mov", ".webm", ".mkv", ".avi"}
+# Where a theme keeps wallpapers: stills in backgrounds/, their intro and loop clips beside them (omarchy-theme-bg-boot-intro).
+WALLPAPER_DIRS = ("backgrounds", "backgrounds/intros", "backgrounds/loops", "intros", "loops")
+NAME_OK = re.compile(r"^[A-Za-z0-9][A-Za-z0-9 ._+-]*$")
+# What omarchy-theme-install accepts as a theme name (and what it would hand to rm -rf and git clone).
+INSTALL_NAME_OK = re.compile(r"[a-z0-9_][a-z0-9._+-]*", re.ASCII)
+MAX_COLORS_TOML = 1 << 20
+# A crash can leave a temporary folder (.macos-X.*), which Omarchy's theme list shows; one this old is nobody's work in progress.
+STALE_SECONDS = 600
+KEEP = "keep"  # the accent argument of make(): what the folder already has
+
+HOME = Path(os.environ.get("HOME", "~")).expanduser()
+THEMES = HOME / ".config/omarchy/themes"
+OMARCHY_THEMES = Path(os.environ.get("OMARCHY_PATH") or "/usr/share/omarchy") / "themes"
+PACKAGED_THEMES = Path(os.environ.get("OMARCHY_PACKAGED_THEMES_PATH") or "/usr/share/omarchy/themes")
+ACTIVE_NAME = HOME / ".local/state/omarchy/current/theme.name"
+
+
+class Refusal(Exception):
+    pass
+
+
+def check_name(name):
+    if not NAME_OK.match(name) or ".." in name:
+        raise Refusal(f"{name!r} is not a theme name (letters, digits, space . _ + -, not starting with a dot, no slash).")
+
+
+def is_dir(path):
+    return path.is_dir() and not path.is_symlink()
+
+
+def find_source(name):
+    """(folder name, [folders holding the theme: the user's, then Omarchy's, then the packaged one])."""
+    check_name(name)
+    candidates = [name]
+    lowered = name.lower().replace(" ", "-")
+    if lowered != name:
+        candidates.append(lowered)
+    for candidate in candidates:
+        folders = [base / candidate for base in (THEMES, OMARCHY_THEMES, PACKAGED_THEMES) if (base / candidate).is_dir()]
+        if folders and ((THEMES / candidate).is_dir() or (OMARCHY_THEMES / candidate).is_dir()):
+            return candidate, folders
+    raise Refusal(f"theme {name!r} is not installed (looked in {THEMES} and {OMARCHY_THEMES}). Install it first, for example with `omarchy theme install`.")
+
+
+def git_commit(folder):
+    """The commit a theme folder was cloned at, read from .git without running git; None when there is none."""
+    git = folder / ".git"
+    try:
+        if not git.is_dir() or git.is_symlink():
+            return None
+        head = (git / "HEAD").read_text().strip()
+        if not head.startswith("ref: "):
+            return head if re.fullmatch(r"[0-9a-f]{40}", head) else None
+        ref = head[5:]
+        if ".." in ref:
+            return None
+        try:
+            commit = (git / ref).read_text().strip()
+        except OSError:
+            commit = ""
+            for line in (git / "packed-refs").read_text().splitlines():
+                if line.endswith(" " + ref) and not line.startswith(("#", "^")):
+                    commit = line.split()[0]
+        return commit if re.fullmatch(r"[0-9a-f]{40}", commit) else None
+    except OSError:
+        return None
+
+
+def read_palette(name, folders):
+    """The resolved colours of the theme: the user's colors.toml, else Omarchy's. Refusal names the key that fails."""
+    for folder in folders:
+        path = folder / "colors.toml"
+        if os.path.lexists(path):
+            break
+    else:
+        raise Refusal(f"{name}: no colors.toml in {folders[0]}. (A theme without one cannot be dressed.)")
+    if path.is_symlink() or not path.is_file():
+        raise Refusal(f"{name}: {path} is a symlink or not a regular file; not reading it.")
+    if path.stat().st_size > MAX_COLORS_TOML:
+        raise Refusal(f"{name}: {path} is over 1 MB.")
+    try:
+        text = path.read_text()
+    except (OSError, UnicodeDecodeError) as error:
+        raise Refusal(f"{name}: cannot read {path}: {error}") from error
+    try:
+        return dc.resolve_source(text, light_mode_file=(path.parent / "light.mode").is_file())
+    except dc.SourceError as error:
+        raise Refusal(f"{name}: {path}: {error}") from error
+
+
+def plan_wallpapers(folders):
+    """([(relative path, absolute target)], [skipped: what and why]) for the regular files of the wallpaper folders."""
+    plan, skipped, seen = [], [], set()
+    for rel in WALLPAPER_DIRS:
+        for folder in folders:
+            directory = folder / rel
+            linked = next((folder / part for part in ("backgrounds", rel) if (folder / part).is_symlink()), None)
+            if linked is not None:
+                if f"{linked} (a symlink)" not in skipped:
+                    skipped.append(f"{linked} (a symlink)")
+                continue
+            if not directory.is_dir():
+                continue
+            for entry in sorted(directory.iterdir()):
+                info = entry.lstat()
+                if stat.S_ISLNK(info.st_mode):
+                    skipped.append(f"{entry} (a symlink)")
+                elif stat.S_ISREG(info.st_mode) and entry.suffix.lower() in MEDIA and (rel, entry.name) not in seen:
+                    seen.add((rel, entry.name))
+                    plan.append((f"{rel}/{entry.name}", os.path.realpath(entry)))
+    for folder in folders:
+        preview = folder / "preview.png"
+        if os.path.lexists(preview) and "preview.png" not in {p for p, _ in plan}:
+            if preview.is_symlink() or not preview.is_file():
+                skipped.append(f"{preview} (not a regular file)")
+            else:
+                plan.append(("preview.png", os.path.realpath(preview)))
+    return plan, skipped
+
+
+def ours_info(target):
+    """The parsed .dressed of `target` when it is a dressed theme made here, else None."""
+    marker = target / DRESSED
+    try:
+        info = json.loads(marker.read_text()) if is_dir(target) and marker.is_file() and not marker.is_symlink() else None
+    except (OSError, ValueError):
+        return None
+    return info if isinstance(info, dict) and info.get("look") == LOOK else None
+
+
+def refuse_unless_ours(target):
+    """Refusal when `target` exists and is not a dressed theme made here."""
+    if os.path.lexists(target) and ours_info(target) is None:
+        raise Refusal(f"{target} exists and is not a dressed theme made by this command (no usable {DRESSED}); not touching it. Move or rename it, then run this again.")
+
+
+def sweep_stale():
+    """Remove the temporary folders (.macos-*) an earlier run left behind when it crashed."""
+    if not THEMES.is_dir():
+        return
+    ours = re.compile(rf"^\.{PREFIX}.+\.([a-z0-9_]{{8}}|old\.[0-9]+)$", re.I)  # mkdtemp stage / swap_in rollback names only
+    for folder in THEMES.glob(f".{PREFIX}*"):
+        try:
+            if ours.match(folder.name) and is_dir(folder) and time.time() - folder.stat().st_mtime > STALE_SECONDS:
+                shutil.rmtree(folder, ignore_errors=True)
+        except OSError:
+            pass
+
+
+def swap_in(stage, target):
+    """Put `stage` where `target` is, keeping the old folder until the new one is in place."""
+    old = None
+    if os.path.lexists(target):
+        old = target.parent / f".{target.name}.old.{os.getpid()}"
+        os.rename(target, old)
+    try:
+        os.rename(stage, target)
+    except BaseException:
+        if old is not None:
+            os.rename(old, target)
+        raise
+    if old is not None:
+        shutil.rmtree(old, ignore_errors=True)
+
+
+def today():
+    return time.strftime("%Y-%m-%d", time.gmtime(int(os.environ["SOURCE_DATE_EPOCH"]) if os.environ.get("SOURCE_DATE_EPOCH") else time.time()))
+
+
+def contrast_lines(adapted):
+    n = adapted.numbers
+    return [
+        f"  foreground  {adapted.palette['foreground']}  {ac.contrast(adapted.palette['foreground'], n['surface']):.1f}:1 on {n['surface']}",
+        f"  accent      {n['accent'][0]}  {n['accent'][1]:.1f}:1 on {n['surface']}",
+        f"  selection   {n['selection'][0]}  {n['selection'][1]:.1f}:1 with {adapted.palette['bright_foreground']}",
+        f"  ANSI worst  {n['ansi_worst']:.1f}:1 on {n['surface']} (red, yellow, green, cyan, blue, magenta, orange, brown, their brights, muted)",
+    ]
+
+
+class Made(NamedTuple):
+    folder_name: str
+    source_dir: Path
+    commit: str
+    adapted: object
+    plan: list
+    skipped: list
+    target: Path
+    accent: str
+
+
+def make(name, force_mode, accent=KEEP):
+    """Write macos-NAME from the installed theme NAME, whole or not at all. `accent` is a #rrggbb, None for the theme's
+    own, or KEEP for what the existing dressed folder has. Refusal when it cannot; nothing is changed then."""
+    folder_name, folders = find_source(name)
+    source_dir = folders[0]
+    for folder in folders:
+        if (folder / MARKER).exists() or (folder / DRESSED).exists():
+            raise Refusal(f"{folder_name} is already a Glassy or dressed theme ({folder}); dress its source theme instead.")
+    source = read_palette(folder_name, folders)
+    target = THEMES / (PREFIX + folder_name)
+    refuse_unless_ours(target)
+    if accent == KEEP:
+        accent = (ours_info(target) or {}).get("accent")
+    adapted = dc.adapt(source, force_mode, accent)
+    palette = adapted.palette
+    plan, skipped = plan_wallpapers(folders)
+    commit = git_commit(source_dir)
+
+    stage = None
+    THEMES.mkdir(parents=True, exist_ok=True)
+    sweep_stale()
+    try:
+        stage = Path(tempfile.mkdtemp(dir=THEMES, prefix=f".{target.name}."))
+        stage.chmod(0o755)
+        (stage / "colors.toml").write_text(df.colors_toml(palette))
+        (stage / "hyprland.lua").write_text(df.hyprland_lua(palette, f"Glassy, dressed from {folder_name} ({palette['mode']})"))
+        (stage / "foot.ini").write_text(df.foot_ini(palette, target.name))
+        (stage / "ghostty.conf").write_text(df.ghostty_conf(palette, target.name))
+        for module in LUA_MODULES:
+            shutil.copyfile(HERE / "lua" / module, stage / module)
+        (stage / MARKER).write_text(f"Made by omatosh dress from {folder_name}. ./dress --remove {folder_name} or uninstall.sh removes this folder.\n")
+        for rel, absolute in plan:
+            link = stage / rel
+            link.parent.mkdir(parents=True, exist_ok=True)
+            link.symlink_to(absolute)
+        info = {
+            "schemaVersion": 1, "look": LOOK, "source": folder_name, "sourceDir": str(source_dir), "sourceCommit": commit,
+            "mode": palette["mode"], "dressedAt": today(), "rules": adapted.rules,
+            "wallpapers": {"linked": len(plan), "skipped": len(skipped)},
+            "note": "Wallpapers are symlinks into the source theme and keep its licence; they are never copied. Removing the source breaks them.",
+        }
+        if force_mode:
+            info["forcedMode"] = force_mode
+        if accent:
+            info["accent"] = accent
+        (stage / DRESSED).write_text(json.dumps(info, indent=2) + "\n")
+        swap_in(stage, target)
+        stage = None
+    finally:
+        if stage is not None:
+            shutil.rmtree(stage, ignore_errors=True)
+    sync_terminals()
+    return Made(folder_name, source_dir, commit, adapted, plan, skipped, target, accent)
+
+
+def sync_terminals():
+    """Write the settings files the dressed themes include (foot-macos-X.ini, ghostty-macos-X.conf), as the Glass setting does.
+
+    foot stops at an include that is missing, so a dressed theme is not finished without them. Refusal when the script fails."""
+    done = subprocess.run([str(HERE / "plugin" / "glassy-settings"), "sync"], capture_output=True, text=True, check=False)
+    if done.returncode != 0:
+        raise Refusal(f"the terminal settings files could not be written ({(done.stderr or done.stdout).strip()}); run plugin/glassy-settings sync")
+
+
+def dress(name, force_mode, accent=KEEP, hint=True):
+    folder_name, source_dir, commit, adapted, plan, skipped, target, accent = make(name, force_mode, accent)
+    palette = adapted.palette
+    print(f"Dressed {folder_name} ({palette['mode']}) in the macOS look: {target}")
+    print(f"  from {source_dir}" + (f" at commit {commit[:12]}" if commit else ""))
+    if accent:
+        print(f"  accent {accent} is yours, kept for the next time ({'./dress ' + folder_name + ' --accent theme'} goes back to the theme's own)")
+    print("Contrast on the Glassy surface:")
+    for line in contrast_lines(adapted):
+        print(line)
+    print("Rules that fired:")
+    for rule in adapted.rules:
+        print(f"  - {rule}")
+    stills = sum(1 for p, _ in plan if p.startswith("backgrounds/") and p.count("/") == 1)
+    clips = sum(1 for p, _ in plan if "/intros/" in p or "/loops/" in p or p.startswith(("intros/", "loops/")))
+    print(f"Wallpapers: {len(plan)} linked ({stills} backgrounds, {clips} intro and loop clips, {len(plan) - stills - clips} preview), none copied; their licence is {folder_name}'s.")
+    for item in skipped:
+        print(f"  skipped: {item}")
+    if not any(p.startswith("backgrounds/") and p.count("/") == 1 for p, _ in plan):
+        print("  no background found: Omarchy will draw one from the colours.")
+    if hint:
+        print(f"Not switched. To use it: omarchy theme set {target.name}")
+        if ACTIVE_NAME.is_file() and ACTIVE_NAME.read_text().strip() == target.name:
+            print(f"{target.name} is the active theme: run that command again to load the new files.")
+    return target.name
+
+
+def theme_name_from_url(url):
+    """The folder `omarchy theme install URL` makes in THEMES: omarchy-theme-install's rule, mirrored.
+
+    The last path part of the URL (after the user@host: of an scp-style one), minus .git, minus a leading `omarchy-` and a
+    trailing `-theme`, lowercased. Refusal when that is no name omarchy or dress accepts, or when the URL is no argument we pass on.
+    """
+    if not url or url.startswith("-") or any(c in url for c in "\0\n\r"):
+        raise Refusal(f"{url!r} is not a theme URL (empty, or starting with `-`, or holding a line break). Nothing was run.")
+    path = url
+    if "://" not in path and ":" in path and "/" not in path.split(":", 1)[0]:
+        path = path.split(":", 1)[1]
+    base = path.rstrip("/").rsplit("/", 1)[-1]
+    if base.endswith(".git") and base != ".git":
+        base = base[:-4]
+    name = re.sub(r"-theme$", "", re.sub(r"^omarchy-", "", base)).lower()
+    if not INSTALL_NAME_OK.fullmatch(name):
+        raise Refusal(f"{url!r} does not give a usable theme name. Nothing was run.")
+    check_name(name)
+    return name
+
+
+def look_is_on():
+    """Whether the active theme is of the macOS look: macos-*, glassy, glassy-light, or a folder with the .omatosh marker."""
+    try:
+        active = ACTIVE_NAME.read_text().strip()
+    except OSError:
+        return False
+    if not active:
+        return False
+    return active.startswith(PREFIX) or active in ("glassy", "glassy-light") or (THEMES / active / MARKER).is_file()
+
+
+def run_omarchy(*args):
+    """Run `omarchy ARGS` with the terminal as is (argv list, no shell); True when it exits 0."""
+    exe = shutil.which("omarchy")
+    if exe is None:
+        raise Refusal("`omarchy` is not on PATH.")
+    return subprocess.run([exe, *args], check=False).returncode == 0
+
+
+def install(url, force_mode, accent, no_switch):
+    name = theme_name_from_url(url)
+    # Read first: `omarchy theme install` sets the theme it installs, which would hide whether the look was on.
+    look_on = look_is_on()
+    folder = THEMES / name
+    if os.path.lexists(folder):
+        print(f"{name} is already installed ({folder}): not installing it again. For a newer source run `omarchy theme update`, then this again.")
+    else:
+        if not run_omarchy("theme", "install", url):
+            raise Refusal("`omarchy theme install` failed. Nothing was dressed.")
+        if not is_dir(folder):
+            raise Refusal(f"`omarchy theme install` finished but {folder} is not there (the name derived from the URL is {name!r}). Nothing was dressed.")
+    try:
+        dressed = dress(name, force_mode, accent, hint=False)
+    except (Refusal, OSError) as error:
+        raise Refusal(f"{error}\nThe theme {name} stays installed raw in {folder}; fix that and run ./dress {name}.") from error
+    if no_switch or not look_on:
+        why = "--no-switch" if no_switch else "the macOS look is not on"
+        print(f"Not switched ({why}). To use it: omarchy theme set {dressed}")
+    elif run_omarchy("theme", "set", dressed):
+        print(f"Switched to {dressed}.")
+    else:
+        raise Refusal(f"`omarchy theme set {dressed}` failed; {dressed} is made. Run it again by hand.")
+
+
+def dressed_themes():
+    """[(folder, parsed .dressed)] of every dressed theme made here, in name order."""
+    if not THEMES.is_dir():
+        return []
+    # A dot-folder is a temporary one (or a leftover of a crash), never a theme.
+    return [(folder, info) for folder in sorted(THEMES.iterdir()) if not folder.name.startswith(".") and (info := ours_info(folder)) is not None]
+
+
+def modules_stale(folder):
+    """The glassy.lua module of a dressed theme that differ from this checkout's (or are missing)."""
+    return [m for m in LUA_MODULES if not (folder / m).is_file() or not filecmp.cmp(HERE / "lua" / m, folder / m, shallow=False)]
+
+
+def refresh_modules():
+    """Put this checkout's glassy.lua into every dressed theme, each file replaced whole."""
+    changed = 0
+    for folder, _ in dressed_themes():
+        for module in modules_stale(folder):
+            fd, tmp = tempfile.mkstemp(dir=folder, prefix=f".{module}.")
+            os.close(fd)
+            shutil.copyfile(HERE / "lua" / module, tmp)
+            os.chmod(tmp, 0o644)
+            os.replace(tmp, folder / module)
+            print(f"{folder.name}: {module} brought up to date")
+            changed += 1
+    if not changed:
+        print("every dressed theme has the current modules")
+
+
+def text_or_none(value):
+    return value if isinstance(value, str) and value else None
+
+
+def dressed_records():
+    """One dict per dressed theme (the data both renderings of --list show), in name order."""
+    active = ACTIVE_NAME.read_text().strip() if ACTIVE_NAME.is_file() else None
+    records = []
+    for folder, info in dressed_themes():
+        source = text_or_none(info.get("source"))
+        installed, updated = False, False
+        if source is not None:
+            try:
+                _, folders = find_source(source)
+                installed = True
+                now = git_commit(folders[0])
+                updated = bool(now and info.get("sourceCommit") and now != info["sourceCommit"])
+            except Refusal:
+                pass
+        records.append({
+            "name": folder.name,
+            "source": source,
+            "mode": text_or_none(info.get("mode")),
+            "dressedAt": text_or_none(info.get("dressedAt")),
+            "accent": text_or_none(info.get("accent")),
+            "forcedMode": text_or_none(info.get("forcedMode")),
+            "sourceInstalled": installed,
+            "sourceUpdated": updated,
+            "brokenLinks": sum(1 for p in folder.rglob("*") if p.is_symlink() and not p.exists()),
+            "modulesStale": bool(modules_stale(folder)),
+            "active": folder.name == active,
+        })
+    return records
+
+
+def list_dressed(as_json=False):
+    records = dressed_records()
+    if as_json:
+        print(json.dumps(records, indent=2))
+        return
+    if not records:
+        print("No dressed themes. Try: ./dress THEME")
+        return
+    for r in records:
+        notes = []
+        source = r["source"] or "?"
+        if not r["sourceInstalled"]:
+            notes.append("source theme is gone")
+        elif r["sourceUpdated"]:
+            notes.append("source updated: run ./dress " + source + " again")
+        if r["brokenLinks"]:
+            notes.append(f"{r['brokenLinks']} wallpaper link(s) broken")
+        if r["modulesStale"]:
+            notes.append("glassy.lua out of date: run ./dress --refresh-modules (install.sh does)")
+        if r["accent"]:
+            notes.append(f"your accent {r['accent']}")
+        print(f"{r['name']}  from {source}  {r['mode'] or '?'}  {r['dressedAt'] or '?'}" + (f"  [{'; '.join(notes)}]" if notes else ""))
+
+
+def remove(name):
+    check_name(name)
+    for candidate in (PREFIX + name, name):
+        folder = THEMES / candidate
+        if any(f == folder for f, _ in dressed_themes()):
+            break
+    else:
+        raise Refusal(f"no dressed theme {PREFIX + name} in {THEMES} (a folder is removed only when it holds a {DRESSED} made here).")
+    if ACTIVE_NAME.is_file() and ACTIVE_NAME.read_text().strip() == folder.name:
+        raise Refusal(f"{folder.name} is the active theme: switch to another one with `omarchy theme set`, then run this again. Nothing removed.")
+    shutil.rmtree(folder)
+    config = Path(os.environ.get("XDG_CONFIG_HOME") or HOME / ".config") / "omatosh"
+    for settings in (config / f"foot-{folder.name}.ini", config / f"ghostty-{folder.name}.conf"):
+        settings.unlink(missing_ok=True)  # the terminal settings files only this theme included
+    print(f"removed {folder.name}")
+
+
+def main(argv):
+    parser = argparse.ArgumentParser(prog="dress", description="Dress an installed Omarchy theme in the macOS (Glassy) look (experimental).")
+    parser.add_argument("theme", nargs="?", help="an installed Omarchy theme (a folder name)")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--light", action="store_true", help="use the light Glassy surfaces whatever the theme's mode")
+    mode.add_argument("--dark", action="store_true", help="use the dark Glassy surfaces whatever the theme's mode")
+    parser.add_argument("--accent", metavar="#RRGGBB|theme", help="use this accent instead of the theme's (kept for the next dressing); `theme` goes back to the theme's own")
+    parser.add_argument("--install", metavar="URL", help="install a theme from a git URL with `omarchy theme install`, dress it, and switch to it when the look is on")
+    parser.add_argument("--no-switch", action="store_true", help="with --install: never switch, print the command")
+    parser.add_argument("--list", action="store_true", help="list the dressed themes")
+    parser.add_argument("--json", action="store_true", help="with --list: print a JSON array instead of text")
+    parser.add_argument("--refresh-modules", action="store_true", help="bring the glassy.lua of every dressed theme up to date")
+    parser.add_argument("--remove", metavar="THEME", help="delete macos-THEME, a folder this command made")
+    args = parser.parse_args(argv)
+    accent = KEEP
+    if args.accent is not None:
+        accent = None if args.accent == "theme" else args.accent.lower()
+        if accent is not None and not ac.HEX.match(accent):
+            parser.error("--accent takes #rrggbb, or `theme`")
+    if args.json and not args.list:
+        parser.error("--json goes with --list")
+    if args.no_switch and args.install is None:
+        parser.error("--no-switch goes with --install")
+    if args.install is not None and (args.theme or args.list or args.refresh_modules or args.remove):
+        parser.error("--install takes only the URL and --light, --dark, --accent, --no-switch")
+    try:
+        if args.install is not None:
+            install(args.install, "light" if args.light else "dark" if args.dark else None, accent, args.no_switch)
+        elif args.list or args.refresh_modules:
+            if args.theme or args.remove or args.light or args.dark or args.accent or (args.list and args.refresh_modules):
+                parser.error("--list and --refresh-modules take nothing else")
+            list_dressed(args.json) if args.list else refresh_modules()
+        elif args.remove:
+            if args.theme or args.light or args.dark or args.accent:
+                parser.error("--remove takes only the theme name")
+            remove(args.remove)
+        elif args.theme is not None:
+            dress(args.theme, "light" if args.light else "dark" if args.dark else None, accent)
+        else:
+            parser.error("give a THEME, or --list, or --remove THEME, or --refresh-modules")
+    except Refusal as error:
+        print(f"dress: {error}", file=sys.stderr)
+        return 1
+    except OSError as error:
+        print(f"dress: {error}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

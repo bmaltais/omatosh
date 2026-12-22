@@ -1,7 +1,8 @@
 # omatosh
 
 Glassy: windows that look and act more like recent macOS, on [Omarchy](https://omarchy.org).
-It is two ordinary Omarchy themes (dark and light) and an install script. Nothing of Omarchy's is
+It is two ordinary Omarchy themes (dark and light) and an install script, and it can dress any other Omarchy theme in the look
+(`./dress`, below). Nothing of Omarchy's is
 edited, so `omarchy update` keeps working.
 
 *Not affiliated with, endorsed by or sponsored by Apple. macOS is a trademark of Apple Inc. omatosh uses no Apple
@@ -75,6 +76,82 @@ Notes:
 - The terminal settings reach the themes through small files in `~/.config/omatosh/` that the themes include;
   the installer makes them, and the panel rewrites them.
 
+## Dress any Omarchy theme (experimental)
+
+Glassy can wear any other Omarchy theme's colours and wallpapers. `./dress THEME` writes `macos-THEME` into
+`~/.config/omarchy/themes/` (a *dressed theme*), rendered for this look; the theme itself is read, never changed.
+
+```bash
+./dress frost                  # then: omarchy theme set macos-frost
+./dress frost --light          # --dark / --light force the variant (not remembered: dressing again follows the theme)
+./dress frost --accent '#e0457b'   # your accent instead of the theme's; kept for the next time, `--accent theme` gives it up
+./dress --install https://github.com/erikrjohansson/omarchy-sleighride-theme [--no-switch]
+./dress --list [--json]        # the dressed themes, whether their source changed or went away (--json: for a panel)
+./dress --remove frost         # deletes macos-frost (a folder this command made, never the active theme)
+./dress --refresh-modules      # copy the current glassy.lua into every dressed theme (install.sh does it)
+./accent '#e0457b' | --from-wallpaper [FILE] | --reset | --status [--json]
+```
+
+`--install` runs `omarchy theme install URL`, dresses the result, and switches to it when the macOS look is on. `./accent` sets
+the accent colour of Glassy's own themes and dresses every dressed theme again with it (see "Accent" below).
+
+What the dresser writes: `colors.toml`, `hyprland.lua`, `foot.ini`, `ghostty.conf`, `glassy.lua`, the `.omatosh` marker and a
+`.dressed` file (look, source, source commit, mode, date, the rules that fired, accent, forced mode), plus one symlink per
+wallpaper file of the source. Safety: wallpapers are linked, never copied (their licence is the theme's, and removing the
+source breaks them: `--list` says so); only regular files are linked and a symlink in the source is never followed; no Lua,
+terminal config or app file of the source is ever copied; only a folder holding a `.dressed` made here is touched, written
+into a temporary folder and renamed, so a failure leaves the old folder or none; theme names are checked.
+Terminal see-through settings reach a dressed theme through `~/.config/omatosh/foot-macos-THEME.ini` and
+`ghostty-macos-THEME.conf`, which `plugin/glassy-settings` writes (a dressed theme is also covered by the Glass setting and the panel).
+
+### The colour rules
+
+All of them are in `colour/dress_colour.py`, and the report of `./dress` (and `rules` in `.dressed`) names each one that fired.
+
+- **Mode** follows the theme: only a `mode = "light"` is light (as for Omarchy); `--light` / `--dark` force it.
+- **Surfaces** keep the hue of the theme's background; its saturation is capped at 0.25 and its lightness clamped into a band:
+  **dark 8-16 %, light 92-97.5 %** (HSL; Glassy's own backgrounds are at 11 % and 97.5 %). The other three surfaces
+  follow at Glassy's lightness offsets. Under a forced mode the Glassy lightness is used (the theme's belongs to the other mode)
+  and the hue stays.
+- **Glass, blur, shadows, borders, titlebar tokens** are Glassy's own, unchanged: foot alpha 0.62 dark / 0.73 light, Ghostty
+  opacity the same (a light Ghostty gets its darker base from its own surface, colour x opacity^0.535), blur brightness
+  0.8 / 1.0, vibrancy 0.45, borders white at low alpha (dark `ffffff3d`/`ffffff24`, light `ffffffbf`/`ffffff8c`), the same
+  shadows and bar alphas. The focus border is white, not the accent, as in Glassy. Titlebar buttons and their side come from `glassy.lua`.
+- **Accent** is the theme's accent at 4.5:1 on the clamped surface (lightness only moves); a neon accent keeps its hue and
+  saturation and its selection colour is capped at saturation 0.65; a grey accent that reads is kept; when none reaches it, the
+  Glassy blue (`#78a8ff` dark, `#1f5fd6` light). The selection must carry the brightest text at 7:1.
+- **Foreground** is the theme's when it reads 7:1 on the surface, else Glassy's (`#eceef6` / `#1c1d26`).
+- **ANSI colours** verbatim; any under 3:1 on the surface gets its lightness moved (hue and saturation kept).
+- **Glass legibility.** When the theme's text reads under 4.5:1 over the designed glass with a bright (dark look) or dark (light look)
+  window behind, the report says so, and the Glass setting is held back for that theme: `glassy-settings` raises that theme's
+  floor (0.54 for the shipped themes) to the lowest opacity where the text keeps 4.5:1, and never more see-through than the
+  designed 0.62 / 0.73. So a dressed theme with dim text keeps the shipped guarantee, with less range on the Glass slider.
+
+### Accent
+
+`./accent COLOR` / `--from-wallpaper` / `--reset` / `--status [--json]` work as in omadows: the colour goes into the accent and
+selection of `glassy` and `glassy-light` (their `colors.toml`, `foot.ini`, `ghostty.conf`; the shipped values are recorded in
+`~/.local/state/omatosh/accent.json` and a reinstall puts the colour back) and every dressed theme is dressed again with it
+(through the same contrast rules, kept in its `.dressed`). `--reset` goes back to each theme's own. A dressed theme whose source
+is gone is left as it is, and the output says so. It then runs `omarchy-theme-refresh` when the active theme was changed.
+
+### What is copied from omadows
+
+Written to share plumbing with [omadows](https://github.com/bmaltais/omadows) later, so the plain parts are copies, taken from
+omadows at commit `9d78cca` ("dress --list --json and accent --status --json") and kept unchanged where they can be:
+
+- `colour/accent_colour.py` and `tests/accent_test.py`: identical files.
+- `colour/dress_colour.py`: everything down to the aliases, `parse_colors`, `_mix`, `resolve_source`, `_saturation`, `is_neon` and
+  the contrast constants is a copy. New here: `GLASSY`, the surface bands and offsets, `glass_contrast`, `adapt` (the macOS rules above).
+- `colour/dress_files.py`: `raw` and `colors_toml` are copies. New here: the macOS tokens, `hyprland_lua`, `foot_ini`, `ghostty_conf`.
+- `dress` and `accent`: the same scripts (name rules, `find_source`, wallpaper linking, `swap_in`, refusals, `--list`/`--json`,
+  `--install`, `--remove`, `status` JSON) with the look's constants changed (`macos`, `macos-`, `.omatosh`, `glassy.lua`), the
+  terminal settings sync added to `dress`, and the focus-border slot removed from `accent`. The omadows redress hook
+  (`OMADOWS_REDRESS`) is not part of omatosh.
+- `tests/dress.sh` and `tests/accent.sh`: the same scenarios on this look's files.
+
+`omalook.json` declares `dress: {command: ["./dress"], accentCommand: ["./accent"]}` so that omalook can drive them.
+
 ## Extras on their own
 
 The settings panel is the one extra. `./extras on panel` enables it on the bar, `./extras off panel` disables it
@@ -99,7 +176,7 @@ time you `omalook set macos`, and the Windows look and stock keep their own. The
 ```
 
 If a Glassy theme is active it first switches back to the theme you had when you installed, then
-removes the Glassy folders, the settings panel and the terminal files it made, and nothing else. Your
+removes the Glassy folders (the `macos-*` themes `./dress` made included), the settings panel and the terminal files it made, and nothing else. Your
 settings file is kept. If switching back fails it says so and removes nothing.
 
 ## How it works
@@ -121,7 +198,7 @@ toggle and software rendering still turn it off.
 
 ## Testing
 
-`scripts/check` runs in a few seconds and needs no compositor. `tests/all.sh` runs everything in a
+`scripts/check` runs in a few seconds and needs no compositor (it includes the dress and accent tests, in scratch homes with stub `omarchy` commands). `tests/all.sh` runs everything in a
 private Hyprland inside a headless sway, with its own home folder: it never touches your session.
 It also runs the real Omarchy shell in that session (guarded against power, lock and sign-out commands) and
 drives the settings panel with a virtual pointer and keyboard. See `tests/session.sh` for how to write a scenario.

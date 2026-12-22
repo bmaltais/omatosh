@@ -1,0 +1,7 @@
+accent: following #cc3311 (given)
+  glassy         accent #ec441f (4.5:1 on #181921), selection #7b2714 (9.8:1 with #ffffff text)
+                 shipped #78a8ff / #3a3d50; as we wrote it
+  glassy-light   accent #cc3311 (4.8:1 on #f6f7fb), selection #f0cec7 (13.3:1 with #0b0c12 text)
+                 shipped #1f5fd6 / #c9d4ef; as we wrote it
+  macos-dusk     accent #ee5431 (4.5:1 on #1e222a), yours: #cc3311 (dressed)
+  macos-vanished accent #61afef (6.7:1 on #1e222a), the theme's own (dressed); its source theme vanished is gone, accent leaves it alone
