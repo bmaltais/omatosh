@@ -267,7 +267,7 @@ grep -q "damaged" "$scratch/out" || fail "damaged: on did not say so"
 
 # ---- all, and the manifest
 new_home j enabled none enabled left always none
-[[ $(run "$root/extras" status | tr '\n' ',') == "panel off,dock off," ]] || fail "status of all"
+[[ $(run "$root/extras" status | tr '\n' ',') == "panel off,dock off,menubar off," ]] || fail "status of all"
 jq -e '.extras.available | map(select(.name == "dock")) | .[0] | .default == true and .label == "Dock instead of taskbar"
   and .summary == "Turns StartBar off and uses a dock at the bottom, as macOS does." and (.description | length) > 0' "$root/omalook.json" >/dev/null ||
   fail "omalook.json: the dock entry"

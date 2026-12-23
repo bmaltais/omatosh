@@ -295,6 +295,18 @@ class Files(unittest.TestCase):
             self.assertEqual(df.foot_ini(palette, name), (folder / "foot.ini").read_text(), f"{name} foot.ini")
             self.assertEqual(df.ghostty_conf(palette, name), (folder / "ghostty.conf").read_text(), f"{name} ghostty.conf")
             self.assertEqual(df.hyprland_lua(palette), (folder / "hyprland.lua").read_text(), f"{name} hyprland.lua")
+            self.assertEqual(df.shell_bar_toml(palette), (folder / "shell.bar.toml").read_text(), f"{name} shell.bar.toml")
+
+    def test_the_bar_is_the_themes_colours_over_the_designed_glass(self):
+        for mode in ("dark", "light"):
+            palette = adapt(theme(background="#10121a" if mode == "dark" else "#f4f5fa", foreground="#e8eaf2" if mode == "dark" else "#20222c")).palette
+            bar = tomllib.loads(df.shell_bar_toml(palette))
+            self.assertEqual((bar["background"], bar["text"], bar["active"]), (palette["background"], palette["foreground"], palette["red"]))
+            self.assertEqual(bar["background-alpha"], dc.DESIGNED_OPACITY[palette["mode"]])
+            self.assertEqual(bar["size-horizontal"], df.BAR_HEIGHT)
+            self.assertGreater(bar["background-alpha"], 0.3)  # Hyprland leaves a pixel at or under 0.3 alpha sharp (ignore_alpha in lua/glassy.lua)
+            # the text keeps 4.5:1 over the bar on a black and a white backdrop: the same contract as the terminals
+            self.assertGreaterEqual(dc.glass_contrast(palette["foreground"], palette["background"], palette["mode"], bar["background-alpha"]), 4.5, mode)
 
     def test_a_dressed_theme_names_its_own_settings_files(self):
         palette = adapt(theme()).palette

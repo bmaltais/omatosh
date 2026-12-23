@@ -1,0 +1,9 @@
+# The bar: a slim, frosted-glass menu bar. Omarchy replaces its [bar] section with this one (shell.<section>.toml, docs/theming.md).
+# background-alpha is the designed glass, as the titlebars and terminals have; Hyprland blurs behind it (lua/glassy.lua).
+background       = "#181921"
+background-alpha = 0.62
+text             = "#eceef6"
+active           = "#ff7a72"
+scale-with-font  = true
+size-horizontal  = 24
+size-vertical    = 28

@@ -18,7 +18,9 @@
       {"name": "panel", "description": "the Glassy settings panel, an icon on the bar", "default": true,
        "label": "Glassy settings", "summary": "A settings icon on the bar that opens a small window to change the look."},
       {"name": "dock", "description": "StartBar off, Omarchy's dock at the bottom (StartDock, once installed, instead); put back on off", "default": true,
-       "label": "Dock instead of taskbar", "summary": "Turns StartBar off and uses a dock at the bottom, as macOS does."}
+       "label": "Dock instead of taskbar", "summary": "Turns StartBar off and uses a dock at the bottom, as macOS does."},
+      {"name": "menubar", "description": "the bar as a macOS menu bar: frosted-glass background, on top, clock like Tue 23 Dec 14:05 (when it has a format of its own); put back on off", "default": true,
+       "label": "Menu bar", "summary": "Makes the top bar a slim frosted menu bar, and a clock like Tue 23 Dec 14:05 when the clock has a format of its own."}
     ]
   }
 }

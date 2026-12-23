@@ -3,7 +3,7 @@
 # into ~/.config/omarchy/plugins. Safe to run again: that is also how you update, and your settings
 # file (~/.config/omatosh/glassy.conf) is never touched. It switches neither theme nor plugin; it
 # prints the commands that do. Needs no root.
-# --files-only prints no hints. Turning the panel on and off is ./extras (omalook uses it).
+# --files-only prints no hints. Turning the panel, the dock and the menu bar on and off is ./extras (omalook uses it).
 # Any other Omarchy theme can wear the look too: ./dress THEME makes macos-THEME (a dressed theme). ./accent (not an install
 # flag) makes the accent follow the wallpaper, in the look's own themes and in dressed ones; a reinstall puts the colour you set
 # back into the new theme files and brings the Lua module of the dressed themes up to date (./dress --refresh-modules).
@@ -99,6 +99,9 @@ echo "  omarchy plugin enable $plugin_id --section right"
 echo
 echo "Turn StartBar off and use a dock at the bottom, as macOS does (omalook does this with the look):"
 echo "  ./extras on dock"
+echo
+echo "Make the bar a macOS menu bar (slim, frosted, on top, a clock like Tue 23 Dec 14:05; omalook does this with the look):"
+echo "  ./extras on menubar"
 echo
 echo "Switch with one of:"
 for name in "${themes[@]}"; do

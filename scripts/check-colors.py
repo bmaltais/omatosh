@@ -49,9 +49,34 @@ def check_glass_floor(root, failures):
                 failures.append(f"{folder.name}: text over the glass floor {floor} and a {backdrop:.0f} backdrop is {ratio:.2f}:1, under 4.5")
 
 
+def check_bar(root, failures):
+    """shell.bar.toml of every theme: the theme's own colours, slim, and the same glass as the titlebars and terminals. The text keeps
+    4.5:1 over the bar on a black backdrop and on a white one (dimmed by the theme's blur brightness), like the terminals' floor, and the
+    alpha stays above 0.3: Hyprland blurs only what is more opaque than that (ignore_alpha in lua/glassy.lua)."""
+    floor = float(re.search(r"GLASS_FLOOR = ([0-9.]+)", (root / "lua/glassy.lua").read_text()).group(1))
+    for folder in sorted((root / "themes").iterdir()):
+        colours = tomllib.loads((folder / "colors.toml").read_text())
+        bar = tomllib.loads((folder / "shell.bar.toml").read_text())
+        brightness = float(re.search(r"brightness = ([0-9.]+)", (folder / "hyprland.lua").read_text()).group(1))
+        alpha = bar["background-alpha"]
+        if (bar["background"], bar["text"]) != (colours["background"], colours["foreground"]):
+            failures.append(f"{folder.name}: the bar's colours are not the theme's background and foreground")
+        if alpha < floor or alpha <= 0.3:
+            failures.append(f"{folder.name}: the bar's alpha {alpha} is under the glass floor {floor} (or too faint for Hyprland to blur)")
+        if not 20 <= bar["size-horizontal"] <= 26:
+            failures.append(f"{folder.name}: the bar is {bar['size-horizontal']} px, not slim (20 to 26)")
+        bg = hex_rgb(bar["background"])
+        for backdrop in (0, 255 * brightness):
+            composite = "#" + "".join(f"{round(c * alpha + backdrop * (1 - alpha)):02x}" for c in bg)
+            ratio = contrast(bar["text"], composite)
+            if ratio < 4.5:
+                failures.append(f"{folder.name}: bar text over a {backdrop:.0f} backdrop is {ratio:.2f}:1, under 4.5")
+
+
 def main(root):
     failures = []
     check_glass_floor(root, failures)
+    check_bar(root, failures)
     for folder in sorted((root / "themes").iterdir()):
         colours = tomllib.loads((folder / "colors.toml").read_text())
         name = folder.name

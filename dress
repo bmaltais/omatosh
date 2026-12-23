@@ -22,7 +22,7 @@
   dress --refresh-stale          dress again every dressed theme whose source theme changed (`omarchy theme update`), keeping its
                                  accent and forced mode; one whose source is gone is reported and left as it is. Switches nothing.
   dress --remove THEME           delete macos-THEME (only a folder this command made, and never the active theme)
-  dress --refresh-modules        copy the current glassy.lua over the one in the dressed themes (install.sh does)
+  dress --refresh-modules        bring glassy.lua and the bar (shell.bar.toml) of the dressed themes up to date (install.sh does)
 
 Vocabulary: THEME is an Omarchy theme (colours and wallpapers). The macOS look is what omatosh adds (glass, shape, titlebars).
 A dressed theme is an Omarchy theme rendered for the look: macos-THEME.
@@ -43,7 +43,6 @@ rename), so a failure leaves the old folder or none, never half of one. It touch
 Names are taken as Omarchy does: a folder of exactly that name, else lowercased with spaces turned into hyphens.
 """
 import argparse
-import filecmp
 import json
 import os
 import re
@@ -53,6 +52,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import tomllib
 from pathlib import Path
 from typing import NamedTuple
 
@@ -298,6 +298,7 @@ def make(name, force_mode, accent=KEEP):
         stage.chmod(0o755)
         (stage / MARKER).write_text(f"Made by omatosh dress from {folder_name}. ./dress --remove {folder_name} or uninstall.sh removes this folder.\n")  # first: sweep_stale only removes folders that have it
         (stage / "colors.toml").write_text(df.colors_toml(palette))
+        (stage / "shell.bar.toml").write_text(df.shell_bar_toml(palette))
         (stage / "hyprland.lua").write_text(df.hyprland_lua(palette, f"Glassy, dressed from {folder_name} ({palette['mode']})"))
         (stage / "foot.ini").write_text(df.foot_ini(palette, target.name))
         (stage / "ghostty.conf").write_text(df.ghostty_conf(palette, target.name))
@@ -436,20 +437,44 @@ def dressed_themes():
     return [(folder, info) for folder in sorted(THEMES.iterdir()) if not folder.name.startswith(".") and (info := ours_info(folder)) is not None]
 
 
+BAR_FILE = "shell.bar.toml"
+
+
+def module_text(folder, module):
+    """What `module` of the dressed theme `folder` should hold now: this checkout's Lua module, or the bar rendered from the
+    theme's own colors.toml. None when it cannot be told (a colors.toml that does not parse): the file is left as it is."""
+    if module != BAR_FILE:
+        return (HERE / "lua" / module).read_text()
+    try:
+        palette = tomllib.loads((folder / "colors.toml").read_text())
+        return df.shell_bar_toml(palette)
+    except (OSError, ValueError, KeyError):
+        return None
+
+
 def modules_stale(folder):
-    """The glassy.lua module of a dressed theme that differ from this checkout's (or are missing)."""
-    return [m for m in LUA_MODULES if not (folder / m).is_file() or not filecmp.cmp(HERE / "lua" / m, folder / m, shallow=False)]
+    """The files of a dressed theme that come from this checkout and differ from it (or are missing): glassy.lua, and the bar."""
+    stale = []
+    for module in (*LUA_MODULES, BAR_FILE):
+        wanted = module_text(folder, module)
+        try:
+            current = (folder / module).read_text()
+        except (OSError, ValueError):
+            current = None
+        if wanted is not None and current != wanted:
+            stale.append(module)
+    return stale
 
 
 def refresh_modules():
-    """Put this checkout's glassy.lua into every dressed theme, each file replaced whole."""
+    """Put this checkout's glassy.lua, and the bar rendered from the theme's colours, into every dressed theme, each file replaced whole."""
     changed = 0
     for folder, _ in dressed_themes():
         for module in modules_stale(folder):
             fd, tmp = tempfile.mkstemp(dir=folder, prefix=f".{module}.")
             os.close(fd)
             try:
-                shutil.copyfile(HERE / "lua" / module, tmp)
+                Path(tmp).write_text(module_text(folder, module))
                 os.chmod(tmp, 0o644)
                 os.replace(tmp, folder / module)
             except BaseException:
@@ -519,7 +544,7 @@ def list_dressed(as_json=False):
         if r["brokenLinks"]:
             notes.append(f"{r['brokenLinks']} wallpaper link(s) broken")
         if r["modulesStale"]:
-            notes.append("glassy.lua out of date: run ./dress --refresh-modules (install.sh does)")
+            notes.append("glassy.lua or the bar out of date: run ./dress --refresh-modules (install.sh does)")
         if r["accent"]:
             notes.append(f"your accent {r['accent']}")
         print(f"{r['name']}  from {source}  {r['mode'] or '?'}  {r['dressedAt'] or '?'}" + (f"  [{'; '.join(notes)}]" if notes else ""))
@@ -656,7 +681,7 @@ def main(argv):
     parser.add_argument("--all", action="store_true", help="dress every installed theme you added that is not dressed yet (switches nothing)")
     parser.add_argument("--include-omarchy", action="store_true", help="with --all: Omarchy's own themes too")
     parser.add_argument("--refresh-stale", action="store_true", help="dress again every dressed theme whose source theme changed")
-    parser.add_argument("--refresh-modules", action="store_true", help="bring the glassy.lua of every dressed theme up to date")
+    parser.add_argument("--refresh-modules", action="store_true", help="bring the glassy.lua and the bar (shell.bar.toml) of every dressed theme up to date")
     parser.add_argument("--remove", metavar="THEME", help="delete macos-THEME, a folder this command made")
     args = parser.parse_args(argv)
     accent = KEEP
