@@ -40,7 +40,7 @@ run() { env -i PATH="$scratch/bin:/usr/bin" HOME="$home" LANG=C.UTF-8 "$@"; }
 
 new_home a tokyo-night
 echo tokyo-night >"$home/.local/state/omarchy/current/theme.name"
-[[ $(run "$root/extras" status) == "panel off" ]] || fail "status: not off in a fresh home"
+[[ $(run "$root/extras" status panel) == "panel off" ]] || fail "status: not off in a fresh home"
 run "$root/extras" on panel >/dev/null 2>&1 && fail "on: succeeded with the plugin not installed"
 run "$root/install.sh" --files-only >"$scratch/out" 2>&1 || fail "install --files-only failed"
 [[ -f $themes/glassy/.omatosh && -f $plugin/.omatosh ]] || fail "--files-only: themes or plugin missing"
@@ -53,9 +53,9 @@ grep -q "omarchy plugin enable $id --section right" "$scratch/out" || fail "inst
 run "$root/extras" on panel >/dev/null 2>&1 || fail "extras on panel failed"
 grep -qx "omarchy plugin enable $id --section right" "$home/calls" || fail "on: did not enable the plugin"
 grep -qx "omarchy-shell -q shell rescanPlugins" "$home/calls" || fail "on: did not ask the shell to rescan"
-[[ $(run "$root/extras" status) == "panel on ours" ]] || fail "status after on"
+[[ $(run "$root/extras" status panel) == "panel on ours" ]] || fail "status after on"
 run "$root/extras" off all >/dev/null 2>&1 || fail "extras off all failed"
-[[ $(run "$root/extras" status) == "panel off" ]] || fail "status after off"
+[[ $(run "$root/extras" status panel) == "panel off" ]] || fail "status after off"
 [[ -f $plugin/.omatosh && -f $themes/glassy/.omatosh ]] || fail "off: removed files"
 run STUB_FAIL=1 "$root/extras" on panel >"$scratch/out" 2>&1 && fail "on: succeeded although enabling failed"
 grep -q "omarchy plugin enable $id" "$scratch/out" || fail "on: no command to run later"

@@ -15,7 +15,9 @@
     "command": ["./extras"],
     "available": [
       {"name": "panel", "description": "the Glassy settings panel, an icon on the bar", "default": true,
-       "label": "Glassy settings", "summary": "A settings icon on the bar that opens a small window to change the look."}
+       "label": "Glassy settings", "summary": "A settings icon on the bar that opens a small window to change the look."},
+      {"name": "dock", "description": "StartBar off, Omarchy's dock at the bottom (StartDock, once installed, instead); put back on off", "default": true,
+       "label": "Dock instead of taskbar", "summary": "Turns StartBar off and uses a dock at the bottom, as macOS does."}
     ]
   }
 }

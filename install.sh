@@ -97,6 +97,9 @@ echo
 echo "Turn on the settings panel (an icon on the bar; also: omarchy-shell io.github.bmaltais.glassy toggle):"
 echo "  omarchy plugin enable $plugin_id --section right"
 echo
+echo "Turn StartBar off and use a dock at the bottom, as macOS does (omalook does this with the look):"
+echo "  ./extras on dock"
+echo
 echo "Switch with one of:"
 for name in "${themes[@]}"; do
   echo "  omarchy theme set $name"

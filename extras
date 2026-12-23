@@ -1,11 +1,15 @@
 #!/bin/bash
 # The opt-in extras of the Glassy look, one name each, turned on and off on their own:
 #   panel   the Glassy settings panel (the plugin install.sh copies): enabled on the bar, or disabled
+#   dock    a dock at the bottom instead of StartBar's taskbar, as macOS has: StartBar is disabled and Omarchy's own dock is
+#           shown (position bottom, always out, glassy shelf). When the StartDock plugin is installed it is the dock instead
+#           (enabled) and Omarchy's dock is turned off. Off puts back what was there before, once remembered in
+#           ~/.local/state/omatosh/dock.json (StartBar's enabled state and its settings, the dock's settings and plugin state)
 # Usage: extras on NAME...|all     turn on (the plugin files must be installed: ./install.sh)
 #        extras off NAME...|all    turn off; the plugin folder and the themes stay (uninstall.sh removes them)
 #        extras status [NAME...]   one line per extra: "NAME off", or "NAME on ours" (the panel is enabled and the plugin
-#                                  folder is ours: it carries our .omatosh marker). A plugin of our id with no marker is
-#                                  somebody else's: "NAME on" with no "ours"
+#                                  folder is ours: it carries our .omatosh marker; the dock: we hold a record of the earlier
+#                                  state). A plugin of our id with no marker is somebody else's: "NAME on" with no "ours"
 #        extras previous-theme     the theme install.sh recorded as the one to go back to (nothing if none)
 #        extras check NAME...      refuse (exit 1) when a folder of ours belongs to somebody else; changes nothing
 # install.sh prints the command that turns the panel on, uninstall.sh calls `extras off all`, and omalook calls all
@@ -15,7 +19,13 @@ set -eu
 plugin_id=io.github.bmaltais.glassy
 plugin_dest=$HOME/.config/omarchy/plugins/$plugin_id
 marker=.omatosh
-all=(panel)
+all=(panel dock)
+state=${XDG_STATE_HOME:-$HOME/.local/state}/omatosh
+dock_record=$state/dock.json
+startbar_id=io.github.bmaltais.startbar
+startdock_id=io.github.bmaltais.startdock
+omarchy_dock_id=omarchy.dock
+shell_json=$HOME/.config/omarchy/shell.json
 
 usage() {
   echo "usage: extras on NAME...|all | off NAME...|all | status [NAME...] | check NAME... | previous-theme" >&2
@@ -55,6 +65,144 @@ panel_on() {
 panel_off() {
   [[ -f $plugin_dest/$marker ]] || return 0
   omarchy plugin disable "$plugin_id" >/dev/null 2>&1 || true
+}
+
+# ---------------------------------------------------------------- dock
+# The Omarchy dock is a first-party plugin (omarchy.dock) that can itself be disabled, and `omarchy dock` sets only its
+# position, visibility and background: so the earlier state of all four things is remembered, once (dock.json), and put back.
+# Disabling a third-party plugin also deletes its entry in shell.json, with its settings (StartBar's pins, alignment ...);
+# enabling it again writes a bare entry. So StartBar's entry is remembered too, and merged back after it is enabled.
+plugins_list=
+# Reads `omarchy plugin list` (the running shell answers); fails when it cannot.
+read_plugins() {
+  plugins_list=$(omarchy plugin list 2>/dev/null) || return 1
+  [[ -n $plugins_list ]]
+}
+# plugin_state ID: enabled, disabled or absent (not installed), from the last read_plugins.
+plugin_state() {
+  awk -v id="$1" 'NR > 1 && $1 == id { print $2; found = 1; exit } END { if (!found) print "absent" }' <<<"$plugins_list"
+}
+# The dock's three settings, as one line "position visibility background", empty when they cannot be read.
+dock_settings() {
+  local position visibility background
+  position=$(omarchy dock position 2>/dev/null) && visibility=$(omarchy dock visibility 2>/dev/null) &&
+    background=$(omarchy dock background 2>/dev/null) || return 1
+  echo "$position $visibility $background"
+}
+# The entry of StartBar in shell.json's plugins list, as JSON; null when there is none.
+startbar_entry() {
+  jq -c --arg id "$startbar_id" '[.plugins[]? | select(type == "object" and .id == $id)] | first // null' "$shell_json" 2>/dev/null || echo null
+}
+rec() { jq -r "$1" "$dock_record"; } # rec FILTER: a value of the record
+
+dock_check() { :; }
+dock_status() {
+  [[ -f $dock_record ]] && { echo ours; return 0; }
+  read_plugins || return 0
+  local bar settings visibility
+  bar=$(plugin_state "$startbar_id")
+  [[ $bar != enabled ]] || return 0
+  settings=$(dock_settings) || return 0
+  if [[ $(plugin_state "$startdock_id") == enabled ]]; then
+    read -r _ visibility _ <<<"$settings"
+    [[ $visibility == off ]] && echo on
+  elif [[ $(plugin_state "$omarchy_dock_id") == enabled && $settings == "bottom always glassy" ]]; then
+    echo on
+  fi
+}
+dock_on() {
+  if ! read_plugins; then
+    echo "extras: could not read the plugins (is the Omarchy shell running?). Start it, then run: ./extras on dock" >&2
+    return 1
+  fi
+  local bar dock_plugin startdock settings rc=0
+  bar=$(plugin_state "$startbar_id")
+  dock_plugin=$(plugin_state "$omarchy_dock_id")
+  startdock=$(plugin_state "$startdock_id")
+  if [[ $dock_plugin == absent && $startdock == absent ]]; then
+    echo "extras: this Omarchy has no dock; nothing to do." >&2
+    return 1
+  fi
+  if [[ ! -f $dock_record ]]; then
+    # The first time only: a second `on` must never record our own changes as the original.
+    settings=$(dock_settings) || { echo "extras: could not read the dock's settings; leaving everything alone." >&2; return 1; }
+    mkdir -p "$state"
+    if ! jq -n --arg bar "$bar" --argjson entry "$(startbar_entry)" --arg dock "$dock_plugin" --arg settings "$settings" --arg startdock "$startdock" '
+      ($settings | split(" ")) as $s
+      | {startbar: {state: $bar, entry: $entry}, dock: {state: $dock, position: $s[0], visibility: $s[1], background: $s[2]},
+         startdock: $startdock}' >"$dock_record.new" || ! mv "$dock_record.new" "$dock_record"; then
+      rm -f "$dock_record.new"; echo "extras: could not write $dock_record" >&2; return 1
+    fi
+  fi
+  if [[ $startdock != absent && $(rec .startdock) == absent ]]; then
+    # StartDock was installed after the first `on`: it was not on before, so off may turn it off again.
+    jq '.startdock = "disabled"' "$dock_record" >"$dock_record.new" && mv "$dock_record.new" "$dock_record"
+  fi
+  [[ $bar != enabled ]] || omarchy plugin disable "$startbar_id" || { echo "extras: could not disable StartBar." >&2; rc=1; }
+  if [[ $startdock != absent ]]; then
+    # StartDock is the dock: Omarchy's own is turned off (its other settings stay as they are).
+    [[ $startdock == enabled ]] || omarchy plugin enable "$startdock_id" || { echo "extras: could not enable StartDock." >&2; rc=1; }
+    omarchy dock visibility off || { echo "extras: could not turn Omarchy's dock off." >&2; rc=1; }
+    echo "StartBar is off; StartDock is the dock (Omarchy's own dock is off)"
+  else
+    [[ $dock_plugin == enabled ]] || omarchy plugin enable "$omarchy_dock_id" || { echo "extras: could not enable Omarchy's dock." >&2; rc=1; }
+    if ! { omarchy dock position bottom && omarchy dock visibility always && omarchy dock background glassy; }; then
+      echo "extras: could not set the dock (bottom, always, glassy)." >&2; rc=1
+    fi
+    echo "StartBar is off; Omarchy's dock is at the bottom"
+  fi
+  return $rc
+}
+dock_off() {
+  [[ -f $dock_record ]] || return 0
+  if ! read_plugins; then
+    echo "extras: could not read the plugins (is the Omarchy shell running?). The dock is not put back; run: ./extras off dock" >&2
+    return 1
+  fi
+  local rc=0 want now
+  # The dock's settings first, then its plugin, then StartDock, then StartBar.
+  if ! { omarchy dock position "$(rec .dock.position)" && omarchy dock visibility "$(rec .dock.visibility)" &&
+    omarchy dock background "$(rec .dock.background)"; }; then
+    echo "extras: could not put the dock's settings back." >&2; rc=1
+  fi
+  want=$(rec .dock.state); now=$(plugin_state "$omarchy_dock_id")
+  if [[ $want != "$now" && $now != absent ]]; then
+    case $want in
+      enabled) omarchy plugin enable "$omarchy_dock_id" || rc=1 ;;
+      disabled) omarchy plugin disable "$omarchy_dock_id" || rc=1 ;;
+    esac
+  fi
+  # StartDock goes back off only when it was not on before and is on now.
+  [[ $(rec .startdock) == disabled && $(plugin_state "$startdock_id") == enabled ]] &&
+    { omarchy plugin disable "$startdock_id" || rc=1; }
+  # StartBar comes back only when it was on before. One the owner enabled meanwhile is left as it is.
+  if [[ $(rec .startbar.state) == enabled ]]; then
+    [[ $(plugin_state "$startbar_id") != disabled ]] || omarchy plugin enable "$startbar_id" || { echo "extras: could not enable StartBar again." >&2; rc=1; }
+    if [[ $(rec '.startbar.entry != null') == true && -f $shell_json ]]; then
+      # Enabling wrote a bare entry (the shell may take a moment to save it): the remembered settings go back under it.
+      for _ in {1..20}; do
+        [[ $(startbar_entry) != null ]] && break
+        sleep 0.15
+      done
+      if [[ $(startbar_entry | jq -r 'keys | length') == 1 ]]; then
+        if jq --argjson saved "$(rec .startbar.entry)" --arg id "$startbar_id" \
+          '.plugins |= map(if type == "object" and .id == $id then $saved + . else . end)' "$shell_json" >"$shell_json.omatosh"; then
+          mv "$shell_json.omatosh" "$shell_json"
+        else
+          rm -f "$shell_json.omatosh"; echo "extras: could not put StartBar's settings back." >&2; rc=1
+        fi
+        omarchy-shell -q shell reloadConfig >/dev/null 2>&1 || true
+      fi
+    fi
+  fi
+  if ((rc == 0)); then
+    rm -f "$dock_record"
+    rmdir "$state" 2>/dev/null || true
+    echo "the dock and StartBar are back as they were"
+  else
+    echo "extras: the dock was only partly put back; run ./extras off dock again." >&2
+  fi
+  return $rc
 }
 
 # ---------------------------------------------------------------- main

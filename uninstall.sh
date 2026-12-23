@@ -1,5 +1,6 @@
 #!/bin/bash
-# Removes the Glassy themes (and the themes ./dress made, macos-*) and the settings panel, and nothing else. If a Glassy theme is active,
+# Removes the Glassy themes (and the themes ./dress made, macos-*) and the settings panel, puts the dock back as it was before
+# `extras on dock` (StartBar enabled again if it was), and nothing else. If a Glassy theme is active,
 # switches back first to the theme that was active when you installed; if that fails, nothing is
 # removed. Your settings file (~/.config/omatosh/glassy.conf) is kept.
 set -eu
@@ -41,9 +42,11 @@ done
 rm -f "$state/previous-theme" "$state/accent.json" # the themes, with the accent written in them, are gone
 rmdir "$state" 2>/dev/null || true
 
-# The settings panel: off, then gone. The shell may not be running; the plugin is removed either way.
+# The extras off: the settings panel is disabled and the dock is put back (StartBar, Omarchy's dock) as remembered. The shell
+# may not be running; then the dock stays remembered for ./extras off dock, and the rest goes on.
+"$here/extras" off all || echo "uninstall: not everything was put back (see above); run ./extras off dock when the shell runs." >&2
+rmdir "$state" 2>/dev/null || true
 if [[ -f $plugin_dest/$marker ]]; then
-  "$here/extras" off all
   rm -rf "${plugin_dest:?}"
   echo "removed the settings panel"
 fi

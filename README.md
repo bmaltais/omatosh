@@ -184,11 +184,17 @@ omadows at commit `9d78cca` ("dress --list --json and accent --status --json") a
 
 ## Extras on their own
 
-The settings panel is the one extra. `./extras on panel` enables it on the bar, `./extras off panel` disables it
-(the plugin and themes stay), `./extras status` says which (`panel on ours` when the plugin is ours, `panel on` when the
-plugin of that id is somebody else's, `panel off`), and `./extras previous-theme` prints the theme `install.sh` recorded as the one to go
-back to. `./install.sh --files-only` installs the themes and the
-plugin and prints no hints. `omalook` uses these to switch the whole look in one step.
+Two extras, both on by default with omalook. `panel` is the settings panel: `./extras on panel` enables it on the bar,
+`./extras off panel` disables it (the plugin and themes stay). `dock` gives the look a dock at the bottom instead of a
+taskbar, as macOS has: `./extras on dock` disables StartBar and turns on Omarchy's own dock (bottom, always out, glassy shelf),
+until the StartDock plugin (`io.github.bmaltais.startdock`) is installed, which then becomes the dock and Omarchy's is turned
+off. The first `on` remembers what was there (whether StartBar and Omarchy's dock were enabled, the dock's position,
+visibility and background, and StartBar's own settings, which Omarchy deletes when a plugin is disabled) in
+`~/.local/state/omatosh/dock.json`; `./extras off dock` and `./uninstall.sh` put all of it back and forget it. A StartBar you
+had turned off yourself stays off. `./extras status` says which (`NAME on ours` when we hold a record or the plugin is ours,
+`NAME on` when it is somebody else's setup, `NAME off`), and `./extras previous-theme` prints the theme `install.sh`
+recorded as the one to go back to. `./install.sh --files-only` installs the themes and the plugin and prints no hints.
+`omalook` uses these to switch the whole look in one step.
 
 omatosh sets no StartBar keys itself, so it has nothing to declare. But with omalook, **your tweaks of StartBar's settings
 (icon alignment, position, opacity) are kept for this look**: a change made while the macOS look is on comes back the next
