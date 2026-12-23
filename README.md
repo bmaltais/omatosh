@@ -95,6 +95,30 @@ Glassy can wear any other Omarchy theme's colours and wallpapers. `./dress THEME
 `--install` runs `omarchy theme install URL`, dresses the result, and switches to it when the macOS look is on. `./accent` sets
 the accent colour of Glassy's own themes and dresses every dressed theme again with it (see "Accent" below).
 
+**Themes you install from the marketplace.** A theme installed with `omarchy theme install`, the Super+Space menu or the
+marketplace plugin is a raw folder in `~/.config/omarchy/themes`: set, but not dressed. Dress them in four steps:
+
+1. Install themes by any route.
+2. `./dress --available` lists the installed themes that could be dressed, and why one cannot (a missing key, no `colors.toml`).
+3. `./dress --all` dresses every one of yours that is not dressed yet and switches nothing (`omarchy theme set macos-THEME` to use one).
+4. `./dress --refresh-stale` dresses again the themes whose source changed after `omarchy theme update`.
+
+```bash
+./dress --available            # name, origin (user, omarchy), mode, and "dressed", "not dressed" or why not
+./dress --available --json     # the same as a JSON array: name, origin, mode, dressed, canDress, reason (null when it can)
+./dress --all                  # dress your installed themes that are not dressed yet; one that fails is reported, the rest go on
+./dress --all --light          # (or --dark) forced mode for the ones it dresses now
+./dress --all --include-omarchy    # Omarchy's own themes too (about twenty), not just the ones you installed
+./dress --refresh-stale        # dress again every dressed theme whose source commit changed, keeping its accent and forced mode
+```
+
+`--available` leaves out the look's own themes, every dressed theme and the other look's themes (Windows, Omadows), and ignores a
+symlinked folder. `--all` exits 1 when any theme failed, but dresses the others, and ends with a line such as
+`dressed 3, skipped 1 already dressed, failed 0`. `--refresh-stale` reads a theme's commit from its `.git` folder, so it sees what
+`omarchy theme update` changed; a dressed theme whose source is gone is named and left as it is, and when the active theme is
+refreshed it prints the `omarchy theme set` command that loads it. Picking a raw theme in Omarchy's own picker while the look is on
+drops the look (there is no redress hook here, unlike omadows): run `./dress --all` once, then pick the `macos-` one.
+
 What the dresser writes: `colors.toml`, `hyprland.lua`, `foot.ini`, `ghostty.conf`, `glassy.lua`, the `.omatosh` marker and a
 `.dressed` file (look, source, source commit, mode, date, the rules that fired, accent, forced mode), plus one symlink per
 wallpaper file of the source. Safety: wallpapers are linked, never copied (their licence is the theme's, and removing the
@@ -146,8 +170,8 @@ omadows at commit `9d78cca` ("dress --list --json and accent --status --json") a
 - `colour/dress_files.py`: `raw` and `colors_toml` are copies. New here: the macOS tokens, `hyprland_lua`, `foot_ini`, `ghostty_conf`.
 - `dress` and `accent`: the same scripts (name rules, `find_source`, wallpaper linking, `swap_in`, refusals, `--list`/`--json`,
   `--install`, `--remove`, `status` JSON) with the look's constants changed (`macos`, `macos-`, `.omatosh`, `glassy.lua`), the
-  terminal settings sync added to `dress`, and the focus-border slot removed from `accent`. The omadows redress hook
-  (`OMADOWS_REDRESS`) is not part of omatosh.
+  terminal settings sync added to `dress`, and the focus-border slot removed from `accent`. `--available`, `--all` and
+  `--refresh-stale` are copies too (omadows `feat/dress-all`). The omadows redress hook (`OMADOWS_REDRESS`) is not part of omatosh.
 - `tests/dress.sh` and `tests/accent.sh`: the same scenarios on this look's files.
 
 `omalook.json` declares `dress: {command: ["./dress"], accentCommand: ["./accent"]}` so that omalook can drive them.

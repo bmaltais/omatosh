@@ -409,6 +409,135 @@ grep -q 'glassy.lua brought up to date' "$scratch/out" || fail "--refresh-module
 run --refresh-modules | grep -q 'every dressed theme has the current modules' || fail "--refresh-modules twice: nothing to do not said"
 [[ $(info accent) == "-" ]] && [[ -f $themes/macos-dusk/colors.toml ]] || fail "--refresh-modules touched more than the modules"
 
+# ---- --available, --all, --refresh-stale: a theme installed from the marketplace is raw until it is dressed
+# The look's names, as variables: this block is the same in omadows and omatosh apart from these lines.
+P=macos-              # the prefix of the dressed folders
+OWNMARK=.omatosh      # the marker of this look, and of the other
+OTHERMARK=.omadows
+OWNTHEME=glassy       # the themes of this look, and of the other
+OTHERTHEME=omadows
+OTHERLOOK=windows
+new_home av0
+run --available | grep -q 'No installed theme to dress' || fail "available: an empty list is not said"
+[[ $(run --available --json) == "[]" ]] || fail "available --json: an empty list is not []"
+new_home av
+for t in frost "Night Owl" already mine; do mk "$t" "#1e222a" "#abb2bf" "#61afef"; done
+mk light1 "#f3f3f3" "#202020" "#0067c0"
+mk broken "#1e222a" "#abb2bf" "#61afef"
+printf 'background = "#1e222a"\n' >"$themes/broken/colors.toml" # keys missing
+mkdir -p "$themes/nocolors" "$themes/.hidden"
+mk "bad:name" "#1e222a" "#abb2bf" "#61afef" # a folder name dress refuses
+# the themes of the looks, a dressed theme of the other look, and a symlinked folder: never listed
+for own in "$OWNTHEME" "$OWNTHEME-light" "$OTHERTHEME" "$OTHERTHEME-light" markedown markedother "$OTHERLOOK-frost"; do mk "$own" "#1e222a" "#abb2bf" "#61afef"; done
+touch "$themes/markedown/$OWNMARK" "$themes/markedother/$OTHERMARK"
+printf '{"look": "%s", "source": "frost"}\n' "$OTHERLOOK" >"$themes/$OTHERLOOK-frost/.dressed"
+mkdir -p "$scratch/elsewhere/linked" && cp "$themes/frost/colors.toml" "$scratch/elsewhere/linked/" && ln -s "$scratch/elsewhere/linked" "$themes/linked"
+# Omarchy's own: two stock themes, and one named like the user's frost (the user's is the one listed)
+for stock in stock other-stock frost; do
+  mkdir -p "$omarchy/themes/$stock"
+  printf 'background = "#2e3440"\nforeground = "#d8dee9"\naccent = "#81a1c1"\nred = "#bf616a"\nyellow = "#ebcb8b"\ngreen = "#a3be8c"\ncyan = "#88c0d0"\nblue = "#81a1c1"\nmagenta = "#b48ead"\n' >"$omarchy/themes/$stock/colors.toml"
+done
+# somebody else's folder named like the dressing of `mine`: `mine` cannot be dressed, the folder is a raw theme without colours
+mkdir -p "$themes/${P}mine" && echo mine >"$themes/${P}mine/notes.txt"
+run already >/dev/null 2>&1 || fail "available: dressing the fixture failed"
+before=$(tree_sum "$themes")
+
+run --available --json >"$scratch/av.json" 2>"$scratch/av.err"; [[ $? == 0 && ! -s $scratch/av.err ]] || fail "available --json: failed or wrote to stderr: $(cat "$scratch/av.err")"
+want=$(jq -cn --arg p "$P" '(["Night Owl","already","bad:name","broken","frost","light1","mine","nocolors",$p+"mine"] | sort | map([., "user"])) + [["other-stock","omarchy"],["stock","omarchy"]]')
+[[ $(jq -c 'map([.name, .origin])' "$scratch/av.json") == "$want" ]] || fail "available --json: names and origins: $(jq -c 'map([.name, .origin])' "$scratch/av.json")"
+jq -e 'all(keys == ["canDress","dressed","mode","name","origin","reason"])' "$scratch/av.json" >/dev/null || fail "available --json: the records do not all have the same keys"
+jq -e '.[] | select(.name == "frost") | .mode == "dark" and .dressed == false and .canDress == true and .reason == null' "$scratch/av.json" >/dev/null || fail "available --json: frost: $(jq -c '.[] | select(.name == "frost")' "$scratch/av.json")"
+jq -e '.[] | select(.name == "light1") | .mode == "light" and .canDress == true' "$scratch/av.json" >/dev/null || fail "available --json: a light theme is not light"
+jq -e '.[] | select(.name == "Night Owl") | .canDress == true and .dressed == false' "$scratch/av.json" >/dev/null || fail "available --json: a name with a space"
+jq -e '.[] | select(.name == "already") | .dressed == true and .canDress == true' "$scratch/av.json" >/dev/null || fail "available --json: a dressed theme is not marked dressed"
+jq -e '.[] | select(.name == "broken") | .canDress == false and .mode == null and (.reason | test("broken") and test("missing"))' "$scratch/av.json" >/dev/null || fail "available --json: missing keys: $(jq -c '.[] | select(.name == "broken")' "$scratch/av.json")"
+jq -e '.[] | select(.name == "nocolors") | .canDress == false and .mode == null and (.reason | test("no colors.toml"))' "$scratch/av.json" >/dev/null || fail "available --json: no colors.toml"
+jq -e '.[] | select(.name == "bad:name") | .canDress == false and (.reason | test("not a theme name"))' "$scratch/av.json" >/dev/null || fail "available --json: a name dress refuses"
+jq -e '.[] | select(.name == "mine") | .canDress == false and .dressed == false and .mode == "dark" and (.reason | test("not touching it"))' "$scratch/av.json" >/dev/null || fail "available --json: a foreign folder in the way: $(jq -c '.[] | select(.name == "mine")' "$scratch/av.json")"
+[[ $(tree_sum "$themes") == "$before" && ! -e $home/omarchy-calls ]] || fail "available: wrote something, or called Omarchy"
+
+run --available >"$scratch/av.txt" 2>&1 || fail "available: the text failed"
+grep -qE '^frost +user +dark +not dressed$' "$scratch/av.txt" || fail "available text: the frost row: $(cat "$scratch/av.txt")"
+grep -qE "^already +user +dark +dressed \(${P}already\)\$" "$scratch/av.txt" || fail "available text: the dressed row"
+grep -qE '^Night Owl +user +dark +not dressed$' "$scratch/av.txt" || fail "available text: the row of a name with a space"
+grep -qE '^broken +user +\? +cannot be dressed: ' "$scratch/av.txt" || fail "available text: the broken row"
+grep -qE '^stock +omarchy +dark +not dressed$' "$scratch/av.txt" || fail "available text: the Omarchy row"
+[[ $(wc -l <"$scratch/av.txt") == 11 ]] || fail "available text: one row per theme expected: $(cat "$scratch/av.txt")"
+
+# --all: only the themes you installed; a failing one is reported and the rest are dressed; nothing is switched
+echo frost >"$home/.local/state/omarchy/current/theme.name"
+run --all >"$scratch/all.out" 2>"$scratch/all.err"; rc=$?
+[[ $rc == 1 ]] || fail "--all with failing themes did not exit 1 ($rc)"
+for t in frost "Night Owl" light1; do [[ -f $themes/$P$t/.dressed ]] || fail "--all: $t was not dressed"; done
+[[ -f $themes/${P}already/.dressed ]] || fail "--all: a dressed theme went"
+[[ ! -e $themes/${P}stock && ! -e $themes/${P}other-stock ]] || fail "--all: dressed Omarchy's own themes without --include-omarchy"
+[[ ! -e $themes/${P}broken && ! -e $themes/${P}nocolors && ! -e $themes/${P}bad:name ]] || fail "--all: dressed a theme that fails"
+grep -qx 'dressed 3, skipped 1 already dressed, failed 5' "$scratch/all.out" || fail "--all: the summary: $(cat "$scratch/all.out")"
+for t in broken nocolors bad:name mine "${P}mine"; do grep -q "$t" "$scratch/all.err" || fail "--all: the failure of $t is not reported: $(cat "$scratch/all.err")"; done
+grep -qx "dressed ${P}frost (dark) from frost" "$scratch/all.out" || fail "--all: no line for frost: $(cat "$scratch/all.out")"
+[[ ! -e $home/omarchy-calls && $(cat "$home/.local/state/omarchy/current/theme.name") == frost ]] || fail "--all called Omarchy or changed the active theme"
+leftover && fail "--all left a temporary folder"
+run --available --json | jq -e '.[] | select(.name == "frost") | .dressed' >/dev/null || fail "--all: available does not show frost dressed"
+run --all >"$scratch/all.out" 2>/dev/null; rc=$?
+{ [[ $rc == 1 ]] && grep -qx 'dressed 0, skipped 4 already dressed, failed 5' "$scratch/all.out"; } || fail "--all twice: $rc $(cat "$scratch/all.out")"
+
+# --include-omarchy, with --light
+run --all --include-omarchy --light >"$scratch/all.out" 2>/dev/null
+grep -qx 'dressed 2, skipped 4 already dressed, failed 5' "$scratch/all.out" || fail "--all --include-omarchy: $(cat "$scratch/all.out")"
+{ grep -q '"forcedMode": "light"' "$themes/${P}stock/.dressed" && grep -q '"mode": "light"' "$themes/${P}other-stock/.dressed"; } || fail "--all --light: Omarchy's themes were not dressed light"
+grep -q forcedMode "$themes/${P}frost/.dressed" && fail "--all --light: a theme dressed before was changed"
+# nothing failing: exit 0, and a theme installed later is dressed
+rm -rf "$themes/broken" "$themes/nocolors" "$themes/bad:name" "$themes/mine" "$themes/${P}mine"
+run --all >"$scratch/all.out" 2>&1; rc=$?
+{ [[ $rc == 0 ]] && grep -qx 'dressed 0, skipped 4 already dressed, failed 0' "$scratch/all.out"; } || fail "--all with nothing to do: $rc $(cat "$scratch/all.out")"
+mk later "#1e222a" "#abb2bf" "#61afef"
+run --all 2>&1 | grep -qx 'dressed 1, skipped 4 already dressed, failed 0' || fail "--all: a theme installed later was not dressed"
+
+# the flags that do not go together
+for bad in "--available --all" "--all --refresh-stale" "--all frost" "--available frost" "--all --accent #112233" "--refresh-stale --list" "--all --list" "--all --remove x" \
+  "--include-omarchy" "--available --include-omarchy" "--available --light" "--refresh-stale --dark" "--refresh-stale --json" "--all --json" "--available --refresh-modules" "--install https://x/y --all"; do
+  # shellcheck disable=SC2086
+  run $bad >/dev/null 2>&1 && fail "'$bad' was accepted"
+done
+
+# --refresh-stale: only the dressed themes whose source changed, with their own accent and forced mode
+new_home rs
+for t in same moved forced vanished; do
+  mk "$t" "#1e222a" "#abb2bf" "#61afef"
+  mkdir -p "$themes/$t/.git/refs/heads"
+  echo "ref: refs/heads/main" >"$themes/$t/.git/HEAD"
+  echo 0123456789abcdef0123456789abcdef01234567 >"$themes/$t/.git/refs/heads/main"
+done
+mk nogit "#1e222a" "#abb2bf" "#61afef"
+{ run same && run moved --accent '#E5C07B' && run forced --light && run vanished && run nogit; } >/dev/null 2>&1 || fail "refresh-stale: dressing the fixtures failed"
+run --refresh-stale >"$scratch/rs.out" 2>&1 || fail "--refresh-stale with nothing stale failed"
+grep -qx 'refreshed 0, up to date 5, source gone 0, failed 0' "$scratch/rs.out" || fail "--refresh-stale with nothing stale: $(cat "$scratch/rs.out")"
+sum_same=$(tree_sum "$themes/${P}same")
+echo 1111111111111111111111111111111111111111 >"$themes/moved/.git/refs/heads/main"
+echo 2222222222222222222222222222222222222222 >"$themes/forced/.git/refs/heads/main"
+rm -rf "$themes/vanished"
+echo "${P}moved" >"$home/.local/state/omarchy/current/theme.name"
+run --refresh-stale >"$scratch/rs.out" 2>"$scratch/rs.err"; rc=$?
+[[ $rc == 0 ]] || fail "--refresh-stale failed ($rc): $(cat "$scratch/rs.err")"
+grep -qx 'refreshed 2, up to date 2, source gone 1, failed 0' "$scratch/rs.out" || fail "--refresh-stale: the summary: $(cat "$scratch/rs.out")"
+grep -q "${P}vanished: its source theme vanished is gone" "$scratch/rs.out" || fail "--refresh-stale: the gone source is not reported"
+[[ -d $themes/${P}vanished ]] || fail "--refresh-stale removed the dressed theme of a gone source"
+[[ $(tree_sum "$themes/${P}same") == "$sum_same" ]] || fail "--refresh-stale touched a theme whose source did not change"
+grep -q '"sourceCommit": "1111111111111111111111111111111111111111"' "$themes/${P}moved/.dressed" || fail "--refresh-stale: moved is not dressed from the new commit"
+grep -q '"accent": "#e5c07b"' "$themes/${P}moved/.dressed" || fail "--refresh-stale: the accent override was lost"
+{ grep -q '"sourceCommit": "2222222222222222222222222222222222222222"' "$themes/${P}forced/.dressed" && grep -q '"forcedMode": "light"' "$themes/${P}forced/.dressed" && grep -q '"mode": "light"' "$themes/${P}forced/.dressed"; } || fail "--refresh-stale: the forced mode was lost"
+grep -q "omarchy theme set ${P}moved" "$scratch/rs.out" || fail "--refresh-stale: the active theme's reload command is not printed"
+grep -q "omarchy theme set ${P}forced" "$scratch/rs.out" && fail "--refresh-stale: a reload command for a theme that is not active"
+{ [[ ! -e $home/omarchy-calls && $(cat "$home/.local/state/omarchy/current/theme.name") == "${P}moved" ]] && ! leftover; } || fail "--refresh-stale called Omarchy, switched, or left a temporary folder"
+run --list | grep -q 'source updated' && fail "--refresh-stale: a dressed theme still shows its source as updated"
+# a refresh that fails is reported and the others still go on
+echo 3333333333333333333333333333333333333333 >"$themes/moved/.git/refs/heads/main"
+echo 4444444444444444444444444444444444444444 >"$themes/forced/.git/refs/heads/main"
+printf 'accent = \n' >"$themes/moved/colors.toml"
+run --refresh-stale >"$scratch/rs.out" 2>"$scratch/rs.err"; rc=$?
+{ [[ $rc == 1 ]] && grep -qx 'refreshed 1, up to date 2, source gone 1, failed 1' "$scratch/rs.out" && grep -q 'moved' "$scratch/rs.err"; } || fail "--refresh-stale with a failing theme: $rc $(cat "$scratch/rs.out") $(cat "$scratch/rs.err")"
+grep -q '"sourceCommit": "4444444444444444444444444444444444444444"' "$themes/${P}forced/.dressed" || fail "--refresh-stale: a failure stopped the others"
+
 # ---- --install URL: a stub `omarchy` that installs the way omarchy-theme-install names the folder (same bash rule), and records argv
 mkdir -p "$scratch/bin2"
 cat >"$scratch/bin2/omarchy" <<'STUB'

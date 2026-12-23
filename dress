@@ -13,6 +13,14 @@
                                  `omarchy theme update` for a newer source, then this again). Omarchy's own check of the URL
                                  is the gate; a URL starting with `-` is refused before anything runs.
   dress --list [--json]          the dressed themes, and whether their source changed or went away (--json: an array, for a panel)
+  dress --available [--json]     the installed themes that could be dressed (yours, Omarchy's), whether each is already dressed,
+                                 and why one cannot be (a theme installed from the marketplace is raw until it is dressed)
+  dress --all [--include-omarchy] [--light|--dark]
+                                 dress every theme of --available that is not dressed yet and that you installed yourself (with
+                                 --include-omarchy Omarchy's own too); one that fails is reported and the rest go on (exit 1).
+                                 Switches nothing.
+  dress --refresh-stale          dress again every dressed theme whose source theme changed (`omarchy theme update`), keeping its
+                                 accent and forced mode; one whose source is gone is reported and left as it is. Switches nothing.
   dress --remove THEME           delete macos-THEME (only a folder this command made, and never the active theme)
   dress --refresh-modules        copy the current glassy.lua over the one in the dressed themes (install.sh does)
 
@@ -58,6 +66,9 @@ LOOK = "macos"
 PREFIX = "macos-"
 MARKER = ".omatosh"
 DRESSED = ".dressed"
+# Every theme of a look is left alone by --available and --all: the two looks' own themes and both markers (a dressed one has .dressed).
+LOOK_THEMES = ("omadows", "omadows-light", "glassy", "glassy-light")
+LOOK_MARKERS = (".omadows", ".omatosh")
 LUA_MODULES = ("glassy.lua",)
 # The same extensions Omarchy picks backgrounds by (omarchy-theme-set), stills and videos.
 MEDIA = {".jpg", ".jpeg", ".png", ".gif", ".bmp", ".webp", ".mp4", ".m4v", ".mov", ".webm", ".mkv", ".avi"}
@@ -256,15 +267,20 @@ class Made(NamedTuple):
     accent: str
 
 
-def make(name, force_mode, accent=KEEP):
-    """Write macos-NAME from the installed theme NAME, whole or not at all. `accent` is a #rrggbb, None for the theme's
-    own, or KEEP for what the existing dressed folder has. Refusal when it cannot; nothing is changed then."""
+def load_source(name):
+    """(folder name, folders, resolved palette) of the installed theme `name` when it can be dressed. Refusal names the reason."""
     folder_name, folders = find_source(name)
-    source_dir = folders[0]
     for folder in folders:
         if (folder / MARKER).exists() or (folder / DRESSED).exists():
             raise Refusal(f"{folder_name} is already a Glassy or dressed theme ({folder}); dress its source theme instead.")
-    source = read_palette(folder_name, folders)
+    return folder_name, folders, read_palette(folder_name, folders)
+
+
+def make(name, force_mode, accent=KEEP):
+    """Write macos-NAME from the installed theme NAME, whole or not at all. `accent` is a #rrggbb, None for the theme's
+    own, or KEEP for what the existing dressed folder has. Refusal when it cannot; nothing is changed then."""
+    folder_name, folders, source = load_source(name)
+    source_dir = folders[0]
     target = THEMES / (PREFIX + folder_name)
     refuse_unless_ours(target)
     if accent == KEEP:
@@ -449,21 +465,26 @@ def text_or_none(value):
     return value if isinstance(value, str) and value else None
 
 
+def source_state(info):
+    """(installed, updated, commit now) of the source theme a .dressed names: still there, its commit changed since, and that commit."""
+    source = text_or_none(info.get("source"))
+    if source is None:
+        return False, False, None
+    try:
+        _, folders = find_source(source)
+    except Refusal:
+        return False, False, None
+    now = git_commit(folders[0])
+    return True, bool(now and info.get("sourceCommit") and now != info["sourceCommit"]), now
+
+
 def dressed_records():
     """One dict per dressed theme (the data both renderings of --list show), in name order."""
     active = ACTIVE_NAME.read_text().strip() if ACTIVE_NAME.is_file() else None
     records = []
     for folder, info in dressed_themes():
         source = text_or_none(info.get("source"))
-        installed, updated = False, False
-        if source is not None:
-            try:
-                _, folders = find_source(source)
-                installed = True
-                now = git_commit(folders[0])
-                updated = bool(now and info.get("sourceCommit") and now != info["sourceCommit"])
-            except Refusal:
-                pass
+        installed, updated, _ = source_state(info)
         records.append({
             "name": folder.name,
             "source": source,
@@ -504,6 +525,104 @@ def list_dressed(as_json=False):
         print(f"{r['name']}  from {source}  {r['mode'] or '?'}  {r['dressedAt'] or '?'}" + (f"  [{'; '.join(notes)}]" if notes else ""))
 
 
+def available_record(name, origin):
+    """The --available record of the installed theme `name`, or None when it belongs to a look (its own, a dressed one, either marker)."""
+    record = {"name": name, "origin": origin, "mode": None, "dressed": False, "canDress": True, "reason": None}
+    try:
+        folder_name, folders = find_source(name)
+        if name in LOOK_THEMES or any(os.path.lexists(folder / marker) for folder in folders for marker in (DRESSED, *LOOK_MARKERS)):
+            return None
+        record["mode"] = load_source(name)[2]["mode"]
+        target = THEMES / (PREFIX + folder_name)
+        record["dressed"] = ours_info(target) is not None
+        refuse_unless_ours(target)
+    except Refusal as error:
+        record["canDress"], record["reason"] = False, str(error)
+    return record
+
+
+def available_records():
+    """One dict per installed theme that could be dressed: yours first, then Omarchy's and the packaged ones, each in name order.
+
+    Only real folders count (a symlinked one is ignored), and a name found in several places is listed once, where it is first."""
+    found = {}
+    for origin, base in (("user", THEMES), ("omarchy", OMARCHY_THEMES), ("omarchy", PACKAGED_THEMES)):
+        try:
+            entries = sorted(base.iterdir())
+        except OSError:
+            continue
+        for entry in entries:
+            if not entry.name.startswith(".") and entry.name not in found and is_dir(entry):
+                found[entry.name] = origin
+    return [record for name, origin in found.items() if (record := available_record(name, origin)) is not None]
+
+
+def list_available(as_json=False):
+    records = available_records()
+    if as_json:
+        print(json.dumps(records, indent=2))
+        return
+    if not records:
+        print("No installed theme to dress. Install one with `omarchy theme install URL`.")
+        return
+    width = max(len(r["name"]) for r in records)
+    for r in records:
+        state = f"cannot be dressed: {r['reason'].splitlines()[0]}" if not r["canDress"] else f"dressed ({PREFIX}{r['name']})" if r["dressed"] else "not dressed"
+        print(f"{r['name']:<{width}}  {r['origin']:<7}  {r['mode'] or '?':<5}  {state}")
+
+
+def dress_all(force_mode, include_omarchy):
+    """Dress every available theme not dressed yet (yours; Omarchy's too with `include_omarchy`). Switches nothing. 1 when any failed."""
+    made, already, failed = [], 0, 0
+    for r in available_records():
+        if r["origin"] != "user" and not include_omarchy:
+            continue
+        if r["dressed"]:
+            already += 1
+            continue
+        try:
+            if not r["canDress"]:
+                raise Refusal(r["reason"])
+            target = make(r["name"], force_mode)[6]
+        except (Refusal, OSError) as error:
+            print(f"dress: {error}", file=sys.stderr, flush=True)
+            failed += 1
+            continue
+        print(f"dressed {target.name} ({r['mode']}) from {r['name']}", flush=True)
+        made.append(target.name)
+    print(f"dressed {len(made)}, skipped {already} already dressed, failed {failed}")
+    if made:
+        print(f"Not switched. To use one: omarchy theme set {made[0]}")
+    return 1 if failed else 0
+
+
+def refresh_stale():
+    """Dress again every dressed theme whose source commit changed, keeping its accent and forced mode. Switches nothing. 1 when any failed."""
+    refreshed, current, gone, failed = [], 0, 0, 0
+    active = ACTIVE_NAME.read_text().strip() if ACTIVE_NAME.is_file() else None
+    for folder, info in dressed_themes():
+        installed, updated, _ = source_state(info)
+        if not installed:
+            print(f"{folder.name}: its source theme {text_or_none(info.get('source')) or '?'} is gone; left as it is")
+            gone += 1
+        elif not updated:
+            current += 1
+        else:
+            forced = info.get("forcedMode") if info.get("forcedMode") in ("light", "dark") else None
+            try:
+                commit = make(info["source"], forced)[2]
+            except (Refusal, OSError) as error:
+                print(f"dress: {error}", file=sys.stderr)
+                failed += 1
+                continue
+            print(f"refreshed {folder.name} from {info['source']}" + (f" at commit {commit[:12]}" if commit else ""), flush=True)
+            refreshed.append(folder.name)
+    print(f"refreshed {len(refreshed)}, up to date {current}, source gone {gone}, failed {failed}")
+    if active in refreshed:
+        print(f"{active} is the active theme: run `omarchy theme set {active}` to load the new files.")
+    return 1 if failed else 0
+
+
 def remove(name):
     check_name(name)
     lowered = name.lower().replace(" ", "-")  # the rule dress applies when a theme folder is not found by its exact name
@@ -532,7 +651,11 @@ def main(argv):
     parser.add_argument("--install", metavar="URL", help="install a theme from a git URL with `omarchy theme install`, dress it, and switch to it when the look is on")
     parser.add_argument("--no-switch", action="store_true", help="with --install: never switch, print the command")
     parser.add_argument("--list", action="store_true", help="list the dressed themes")
-    parser.add_argument("--json", action="store_true", help="with --list: print a JSON array instead of text")
+    parser.add_argument("--json", action="store_true", help="with --list or --available: print a JSON array instead of text")
+    parser.add_argument("--available", action="store_true", help="list the installed themes that could be dressed")
+    parser.add_argument("--all", action="store_true", help="dress every installed theme you added that is not dressed yet (switches nothing)")
+    parser.add_argument("--include-omarchy", action="store_true", help="with --all: Omarchy's own themes too")
+    parser.add_argument("--refresh-stale", action="store_true", help="dress again every dressed theme whose source theme changed")
     parser.add_argument("--refresh-modules", action="store_true", help="bring the glassy.lua of every dressed theme up to date")
     parser.add_argument("--remove", metavar="THEME", help="delete macos-THEME, a folder this command made")
     args = parser.parse_args(argv)
@@ -541,14 +664,27 @@ def main(argv):
         accent = None if args.accent == "theme" else args.accent.lower()
         if accent is not None and not ac.HEX.match(accent):
             parser.error("--accent takes #rrggbb, or `theme`")
-    if args.json and not args.list:
-        parser.error("--json goes with --list")
+    if args.json and not (args.list or args.available):
+        parser.error("--json goes with --list or --available")
+    if args.include_omarchy and not args.all:
+        parser.error("--include-omarchy goes with --all")
     if args.no_switch and args.install is None:
         parser.error("--no-switch goes with --install")
-    if args.install is not None and (args.theme or args.list or args.refresh_modules or args.remove):
+    if args.install is not None and (args.theme or args.list or args.refresh_modules or args.remove or args.available or args.all or args.refresh_stale):
         parser.error("--install takes only the URL and --light, --dark, --accent, --no-switch")
+    batch = [flag for flag, on in (("--available", args.available), ("--all", args.all), ("--refresh-stale", args.refresh_stale)) if on]
+    if batch and (len(batch) > 1 or args.theme or args.list or args.refresh_modules or args.remove or args.accent):
+        parser.error(f"{batch[0]} stands alone (with --json, --light, --dark, --include-omarchy where they apply); give --accent per theme to ./dress THEME")
+    if (args.available or args.refresh_stale) and (args.light or args.dark):
+        parser.error("--light and --dark go with a theme or --all (--available shows the themes' own modes, --refresh-stale keeps the forced mode of each)")
     try:
-        if args.install is not None:
+        if args.available:
+            list_available(args.json)
+        elif args.all:
+            return dress_all("light" if args.light else "dark" if args.dark else None, args.include_omarchy)
+        elif args.refresh_stale:
+            return refresh_stale()
+        elif args.install is not None:
             install(args.install, "light" if args.light else "dark" if args.dark else None, accent, args.no_switch)
         elif args.list or args.refresh_modules:
             if args.theme or args.remove or args.light or args.dark or args.accent or (args.list and args.refresh_modules):
@@ -561,7 +697,7 @@ def main(argv):
         elif args.theme is not None:
             dress(args.theme, "light" if args.light else "dark" if args.dark else None, accent)
         else:
-            parser.error("give a THEME, or --list, or --remove THEME, or --refresh-modules")
+            parser.error("give a THEME, or --list, --available, --all, --refresh-stale, --remove THEME or --refresh-modules")
     except Refusal as error:
         print(f"dress: {error}", file=sys.stderr)
         return 1
