@@ -1,4 +1,4 @@
-"""The files of a Glassy theme, written from a palette: colors.toml, hyprland.lua, foot.ini and ghostty.conf.
+"""The files of a Glassy theme, written from a palette: colors.toml, shell.bar.toml, hyprland.lua, foot.ini and ghostty.conf.
 
 One source of truth for what the shipped themes/glassy* files hold besides their colours: tests/dress_test.py renders the
 shipped palettes and compares them with those files, so the two cannot drift apart. `./dress` uses the same functions.
@@ -42,6 +42,28 @@ def colors_toml(palette):
         lines += [f'{key} = "{palette[key]}"' for key in group]
         lines.append("")
     return "\n".join(lines[:-1]) + "\n"
+
+
+# The menu bar: 24 px high at Omarchy's font base of 12 (the macOS menu bar is 24 pt; Omarchy's own is 26), and the same glass as the
+# titlebars and the terminals (the designed opacity), so the text keeps the 4.5:1 that scripts/check-colors.py measures over it.
+BAR_HEIGHT = 24
+
+
+def shell_bar_toml(palette):
+    """shell.bar.toml: the [bar] section of Omarchy's shell.toml for `palette` (it replaces the whole section, so every token is here).
+
+    The background is the theme's own with the designed glass as its alpha. It shows only while the bar's background is `opaque`
+    (Omarchy's `glassy` caps the alpha at 0.35 and `none` has no background): that is what `./extras on menubar` sets."""
+    return f"""# The bar: a slim, frosted-glass menu bar. Omarchy replaces its [bar] section with this one (shell.<section>.toml, docs/theming.md).
+# background-alpha is the designed glass, as the titlebars and terminals have; Hyprland blurs behind it (lua/glassy.lua).
+background       = "{palette["background"]}"
+background-alpha = {alpha_text(palette["mode"])}
+text             = "{palette["foreground"]}"
+active           = "{palette["red"]}"
+scale-with-font  = true
+size-horizontal  = {BAR_HEIGHT}
+size-vertical    = 28
+"""
 
 
 def alpha_text(mode):

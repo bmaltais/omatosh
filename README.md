@@ -13,7 +13,7 @@ wallpaper, font, icon, sound or logo; the name only says what the look is going 
 
 Frosted-glass windows with big rounded corners and soft shadows, titlebars with red / yellow / green
 buttons on the left (symbols show when the pointer is over them, grey when the window is not
-focused), see-through foot and Ghostty terminals.
+focused), see-through foot and Ghostty terminals, and a slim frosted-glass top bar like the macOS menu bar (below).
 
 **No wallpapers.** The look ships none: a theme with no `backgrounds/` folder gets a background drawn from its colours by
 Omarchy. To get wallpapers, pick themes from the Omarchy marketplace: `omarchy theme install URL`, then
@@ -82,6 +82,27 @@ Notes:
 - The terminal settings reach the themes through small files in `~/.config/omatosh/` that the themes include;
   the installer makes them, and the panel rewrites them.
 
+## Menu bar
+
+![The bar in Glassy dark and light](docs/menubar.jpg)
+
+The themes also restyle Omarchy's own top bar: 24 px high, the theme's colours over frosted glass (the same glass as the titlebars
+and terminals, with the text kept at 4.5:1 over a black and a white wallpaper), blurred behind. Omarchy's menu icon and workspaces stay on the left,
+its widgets where you put them. There are no File / Edit menus: Omarchy cannot offer an app's real menus to a shell, and fake ones would do nothing.
+
+The theme alone gives the height and the glass colours. What a theme cannot set, the `menubar` extra does:
+
+```bash
+./extras on menubar     # bar background opaque (the theme's own glass), position top, clock like Tue 23 Dec 14:05
+./extras off menubar    # puts back what was there; a setting you changed since is kept
+```
+
+It goes through `omarchy bar` only, never moves or removes a widget, remembers what was there in `~/.local/state/omatosh/menubar.json`, and sets
+the clock's format only if the clock has one of its own on the bar (Omarchy can set a format but not take it back out). The glass shows only while the
+bar's background is `opaque`; Omarchy's `glassy` background is capped at too little alpha to keep the text readable, and `none` draws no background
+(the slim height stays). The Glass setting of the panel does not move the bar; Blur does. Every decision, with its measurement, is in
+[docs/menubar.md](docs/menubar.md).
+
 ## Dress any Omarchy theme (experimental)
 
 Glassy can wear any other Omarchy theme's colours and wallpapers. `./dress THEME` writes `macos-THEME` into
@@ -125,7 +146,7 @@ symlinked folder. `--all` exits 1 when any theme failed, but dresses the others,
 refreshed it prints the `omarchy theme set` command that loads it. Picking a raw theme in Omarchy's own picker while the look is on
 drops the look (there is no redress hook here, unlike omadows): run `./dress --all` once, then pick the `macos-` one.
 
-What the dresser writes: `colors.toml`, `hyprland.lua`, `foot.ini`, `ghostty.conf`, `glassy.lua`, the `.omatosh` marker and a
+What the dresser writes: `colors.toml`, `shell.bar.toml` (the menu bar, from the palette), `hyprland.lua`, `foot.ini`, `ghostty.conf`, `glassy.lua`, the `.omatosh` marker and a
 `.dressed` file (look, source, source commit, mode, date, the rules that fired, accent, forced mode), plus one symlink per
 wallpaper file of the source. Safety: wallpapers are linked, never copied (their licence is the theme's, and removing the
 source breaks them: `--list` says so); only regular files are linked and a symlink in the source is never followed; no Lua,
@@ -184,7 +205,7 @@ omadows at commit `9d78cca` ("dress --list --json and accent --status --json") a
 
 ## Extras on their own
 
-Two extras, both on by default with omalook. `panel` is the settings panel: `./extras on panel` enables it on the bar,
+Three extras, all on by default with omalook. `panel` is the settings panel: `./extras on panel` enables it on the bar,
 `./extras off panel` disables it (the plugin and themes stay). `dock` gives the look a dock at the bottom instead of a
 taskbar, as macOS has: `./extras on dock` disables StartBar and turns on Omarchy's own dock (bottom, always out, glassy shelf),
 until the StartDock plugin (`io.github.bmaltais.startdock`) is installed, which then becomes the dock and Omarchy's is turned
@@ -199,7 +220,7 @@ keeps the newest StartBar settings. A StartBar you
 had turned off yourself stays off. `./extras status` says which (`NAME on ours` when we hold a record or the plugin is ours,
 `NAME on` when it is somebody else's setup, `NAME off`), and `./extras previous-theme` prints the theme `install.sh`
 recorded as the one to go back to. `./install.sh --files-only` installs the themes and the plugin and prints no hints.
-`omalook` uses these to switch the whole look in one step.
+`menubar` is described under "Menu bar" above and in docs/menubar.md. `omalook` uses these to switch the whole look in one step.
 
 omatosh sets no StartBar keys itself, so it has nothing to declare. But with omalook, **your tweaks of StartBar's settings
 (icon alignment, position, opacity) are kept for this look**: a change made while the macOS look is on comes back the next
@@ -236,13 +257,15 @@ toggle and software rendering still turn it off.
   titlebar; otherwise they keep their own frame, as in Omarchy.
 - A faint curved seam shows under the titlebar. It comes from the titlebar plugin, not from the theme.
 - Minimize needs a dock to bring a window back, as in Omarchy.
+- The Glass setting does not move the menu bar's glass (Omarchy renders the bar's colours when a theme is set); Blur 0 turns its blur off, and
+  over a pure white wallpaper the dark bar's text is then about 4.3:1.
 
 ## Testing
 
-`scripts/check` runs in a few seconds and needs no compositor (it includes the dress and accent tests, in scratch homes with stub `omarchy` commands). `tests/all.sh` runs everything in a
+`scripts/check` runs in a few seconds and needs no compositor (it includes the menu bar's colour contract and the `menubar` extra, the dress and accent tests, in scratch homes with stub `omarchy` commands). `tests/all.sh` runs everything in a
 private Hyprland inside a headless sway, with its own home folder: it never touches your session.
 It also runs the real Omarchy shell in that session (guarded against power, lock and sign-out commands) and
-drives the settings panel with a virtual pointer and keyboard. See `tests/session.sh` for how to write a scenario.
+drives the settings panel with a virtual pointer and keyboard, and reads the menu bar's glass and text contrast back from screenshots (`tests/bar.sh`). See `tests/session.sh` for how to write a scenario.
 
 ## Licence
 

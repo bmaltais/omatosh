@@ -42,7 +42,7 @@ end
 -- Builds a fresh world: a mock hl, an Omarchy apply that adds `omarchy_buttons` buttons, and Glassy loaded over it.
 local function world(opts)
   opts = opts or {}
-  local w = { configs = {}, added = {}, omarchy_buttons = {} }
+  local w = { configs = {}, added = {}, omarchy_buttons = {}, layer_rules = {} }
   local plugin
   if not opts.no_plugin then
     plugin = { hyprbars = { add_button = function(b)
@@ -54,6 +54,10 @@ local function world(opts)
   _G.hl = {
     plugin = plugin,
     config = function(t) w.configs[#w.configs + 1] = t end,
+    layer_rule = (not opts.no_layer_rule) and function(rule)
+      if opts.layer_rule_fails then error("bad rule") end
+      w.layer_rules[#w.layer_rules + 1] = rule
+    end or nil,
     get_config = function(name)
       if name == "animations.enabled" then return opts.animations end
       local known = opts.known or { ["plugin.hyprbars.bar_height"] = true, ["plugin.hyprbars.bar_blur"] = true,
@@ -104,6 +108,14 @@ local reapplied = w.configs[#w.configs]
 expect("blur: values reapplied", reapplied and reapplied.decoration.blur.size == 10 and reapplied.decoration.blur.brightness == 0.8)
 expect("blur: enabled left alone after apply", reapplied and reapplied.decoration.blur.enabled == nil)
 expect("blur: enabled set when the theme loads", w.configs[1].decoration.blur.enabled == true)
+
+-- the shell's bar is blurred behind (the rule of Omarchy's bar-glassy toggle), once, when the theme loads
+expect("bar: blur rule for the shell's bar", #w.layer_rules == 1 and w.layer_rules[1].match.namespace == "^omarchy-bar$"
+  and w.layer_rules[1].blur == true and w.layer_rules[1].ignore_alpha == 0.3)
+w = world({ no_layer_rule = true })
+expect("bar: a Hyprland without layer rules loads", pcall(w.glassy.apply, tokens))
+w = world({ layer_rule_fails = true })
+expect("bar: a refused rule is not a config error", pcall(w.glassy.apply, tokens))
 
 -- Omarchy's apply raises: the error comes out unchanged and add_button is back
 w = world({ omarchy_raises = true })

@@ -94,6 +94,16 @@ local function shadow_values(t, settings)
   }
 end
 
+-- Hyprland blurs behind the shell's bar. Omarchy adds this rule only for a bar whose background is `glassy` (default/hypr/toggles/
+-- bar-glassy.lua), but the theme's shell.bar.toml makes the bar translucent while the background is `opaque` (which shows the theme's
+-- alpha: `glassy` caps it at 0.35), so the same rule comes with the theme. A pixel at or under 0.3 alpha is left sharp. A Hyprland
+-- without the rule API gets none. The theme's text contrast counts on this blur (see docs/menubar.md).
+local function bar_blur()
+  if hl.layer_rule then
+    pcall(hl.layer_rule, { match = { namespace = "^omarchy-bar$" }, blur = true, ignore_alpha = 0.3 })
+  end
+end
+
 -- Borders, corners, shadow and blur. Runs while the theme loads, which is before the toggles.
 local function look(t, settings)
   local focus, rest = t.border.focus, t.border.rest
@@ -109,6 +119,7 @@ local function look(t, settings)
     group = { col = { border_active = focus, border_inactive = rest } },
     decoration = { rounding = settings.corners, rounding_power = 2.6, shadow = shadow, blur = blur },
   })
+  bar_blur()
 end
 
 -- Omarchy's Glassy toggles (bar, dock, window) load after the theme and replace the blur values

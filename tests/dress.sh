@@ -77,7 +77,7 @@ ln -s /etc/hostname "$themes/dusk/preview-link.png"
 before=$(tree_sum "$themes/dusk")
 run dusk >"$scratch/out" 2>&1 || fail "dress dusk failed: $(cat "$scratch/out")"
 d=$themes/macos-dusk
-for f in colors.toml hyprland.lua foot.ini ghostty.conf glassy.lua .omatosh .dressed preview.png backgrounds/1.jpg backgrounds/2.png backgrounds/intros/1.mp4 backgrounds/loops/1.mp4; do
+for f in colors.toml shell.bar.toml hyprland.lua foot.ini ghostty.conf glassy.lua .omatosh .dressed preview.png backgrounds/1.jpg backgrounds/2.png backgrounds/intros/1.mp4 backgrounds/loops/1.mp4; do
   [[ -e $d/$f ]] || fail "dusk: $f missing in the dressed theme"
 done
 [[ $(tree_sum "$themes/dusk") == "$before" ]] || fail "dusk: the source theme was changed"
@@ -93,7 +93,7 @@ find "$d" -type l -printf '%l\n' | grep -qv "^$themes/dusk/" && fail "dusk: a li
 grep -rqE 'SOURCE-(LUA|SHELL|GHOSTTY|GTK)' "$d" && fail "dusk: something of the source's own files was carried"
 [[ ! -e $d/neovim.lua && ! -e $d/shell.toml && ! -e $d/gtk.css ]] || fail "dusk: an app file was carried"
 extra=$(cd "$d" && find . -maxdepth 1 -type f | LC_ALL=C sort | tr '\n' ' ')
-[[ $extra == "./.dressed ./.omatosh ./colors.toml ./foot.ini ./ghostty.conf ./glassy.lua ./hyprland.lua " ]] || fail "dusk: unexpected files: $extra"
+[[ $extra == "./.dressed ./.omatosh ./colors.toml ./foot.ini ./ghostty.conf ./glassy.lua ./hyprland.lua ./shell.bar.toml " ]] || fail "dusk: unexpected files: $extra"
 cmp -s "$root/lua/glassy.lua" "$d/glassy.lua" || fail "dusk: glassy.lua is not the shared module"
 # colors.toml: every key Omarchy needs, valid, re-emitted (not a copy)
 python3 -I - "$d/colors.toml" "$themes/dusk/colors.toml" <<'PY' || fail "dusk: colors.toml keys"
@@ -299,7 +299,7 @@ cat >"$scratch/list.want" <<'EOF'
 macos-Tokyo Night+1  from Tokyo Night+1  dark  DATE
 macos-dusk  from dusk  light  DATE  [source updated: run ./dress dusk again; 1 wallpaper link(s) broken; your accent #e5c07b]
 macos-gone  from gone  dark  DATE  [source theme is gone]
-macos-plain  from plain  dark  DATE  [glassy.lua out of date: run ./dress --refresh-modules (install.sh does)]
+macos-plain  from plain  dark  DATE  [glassy.lua or the bar out of date: run ./dress --refresh-modules (install.sh does)]
 EOF
 sed -i "s/DATE/$(date -u -d @1800000000 +%F)/" "$scratch/list.want"
 cmp -s "$scratch/list.txt" "$scratch/list.want" || fail "list: the text changed: $(diff "$scratch/list.want" "$scratch/list.txt")"
@@ -404,12 +404,23 @@ run dusk >/dev/null 2>&1
 run --list | grep -q 'out of date' && fail "list: fresh modules flagged"
 echo '-- old' >>"$themes/macos-dusk/glassy.lua"
 rm "$themes/macos-dusk/glassy.lua"
-run --list | grep -q 'glassy.lua out of date' || fail "list: stale modules not flagged"
+run --list | grep -q 'glassy.lua or the bar out of date' || fail "list: stale modules not flagged"
 run --refresh-modules >"$scratch/out" 2>&1 || fail "--refresh-modules failed"
 cmp -s "$root/lua/glassy.lua" "$themes/macos-dusk/glassy.lua" || fail "--refresh-modules: glassy.lua is not current"
 grep -q 'glassy.lua brought up to date' "$scratch/out" || fail "--refresh-modules: not reported"
 run --refresh-modules | grep -q 'every dressed theme has the current modules' || fail "--refresh-modules twice: nothing to do not said"
 [[ $(info accent) == "-" ]] && [[ -f $themes/macos-dusk/colors.toml ]] || fail "--refresh-modules touched more than the modules"
+# the bar of a theme dressed before the bar existed: made from the theme's own colours, and left alone when its colours cannot be read
+cp "$themes/macos-dusk/shell.bar.toml" "$scratch/bar.want"
+{ grep -q '^background       = "#' "$scratch/bar.want" && grep -q '^size-horizontal  = 24$' "$scratch/bar.want"; } || fail "dusk: shell.bar.toml is not the slim bar"
+rm "$themes/macos-dusk/shell.bar.toml"
+run --list | grep -q 'glassy.lua or the bar out of date' || fail "list: a missing bar not flagged"
+run --refresh-modules >"$scratch/out" 2>&1 || fail "--refresh-modules (bar) failed"
+cmp -s "$scratch/bar.want" "$themes/macos-dusk/shell.bar.toml" || fail "--refresh-modules: the bar is not made again from the colours"
+grep -q 'shell.bar.toml brought up to date' "$scratch/out" || fail "--refresh-modules: the bar is not reported"
+echo 'not toml [' >"$themes/macos-dusk/colors.toml"; rm "$themes/macos-dusk/shell.bar.toml"
+run --refresh-modules >/dev/null 2>&1 || fail "--refresh-modules with a broken colors.toml failed"
+[[ ! -e $themes/macos-dusk/shell.bar.toml ]] || fail "--refresh-modules made a bar from colours it could not read"
 
 # ---- --available, --all, --refresh-stale: a theme installed from the marketplace is raw until it is dressed
 # The look's names, as variables: this block is the same in omadows and omatosh apart from these lines.
