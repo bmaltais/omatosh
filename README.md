@@ -88,16 +88,16 @@ Notes:
 
 The themes also restyle Omarchy's own top bar: 24 px high, the theme's colours over frosted glass (the same glass as the titlebars
 and terminals, with the text kept at 4.5:1 over a black and a white wallpaper), blurred behind. Omarchy's menu icon and workspaces stay on the left,
-its widgets where you put them. There are no File / Edit menus: Omarchy cannot offer an app's real menus to a shell, and fake ones would do nothing.
+its widgets where you put them; the clock moves to the far right, as in macOS, when you turn the extra on. There are no File / Edit menus: Omarchy cannot offer an app's real menus to a shell, and fake ones would do nothing.
 
 The theme alone gives the height and the glass colours. What a theme cannot set, the `menubar` extra does:
 
 ```bash
-./extras on menubar     # bar background opaque (the theme's own glass), position top, clock like Tue 23 Dec 14:05
-./extras off menubar    # puts back what was there; a setting you changed since is kept
+./extras on menubar     # bar background opaque (the theme's own glass), position top, clock like Tue 23 Dec 14:05, at the far right
+./extras off menubar    # puts back what was there (the clock to its old place); a setting or the clock you changed since is kept
 ```
 
-It goes through `omarchy bar` only, never moves or removes a widget, remembers what was there in `~/.local/state/omatosh/menubar.json`, and sets
+It goes through `omarchy bar` only, moves no widget but the clock (to the end of the right section, keeping its options; the widgets in the centre sections stay and meet in the middle), adds and removes none, remembers what was there in `~/.local/state/omatosh/menubar.json`, and sets
 the clock's format only if the clock has one of its own on the bar (Omarchy can set a format but not take it back out). The glass shows only while the
 bar's background is `opaque`; Omarchy's `glassy` background is capped at too little alpha to keep the text readable, and `none` draws no background
 (the slim height stays). The Glass setting of the panel does not move the bar; Blur does. Every decision, with its measurement, is in
