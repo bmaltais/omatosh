@@ -1,12 +1,13 @@
 # The menu bar: what was decided, and why
 
 Goal: Omarchy's top bar looks like the recent macOS menu bar, delivered by the look (the themes plus the opt-in extra `menubar`),
-without forking Omarchy and without moving or removing anything on the owner's bar.
+without forking Omarchy. The one widget it moves is the clock, to the far right as in macOS; nothing is added or removed.
 
 ![The bar in Glassy dark and Glassy light, over a generated backdrop](menubar.jpg)
 
 *The real Omarchy shell's bar in the private test session (`tests/bar.sh`), over a generated plasma backdrop: Glassy dark above, Glassy
-light below, with the usual widgets (menu, workspaces, clock, audio, network, Bluetooth).*
+light below, with the usual widgets (menu, workspaces, audio, network, Bluetooth) and the clock at the far right; the two icons in the middle are
+widgets of the bar's centre sections (indicators, weather), which stay where they were.*
 
 ## What ships
 
@@ -14,7 +15,7 @@ light below, with the usual widgets (menu, workspaces, clock, audio, network, Bl
 |---|---|
 | `themes/glassy*/shell.bar.toml` | The theme's `[bar]` section (Omarchy's `shell.<section>.toml` override, `docs/theming.md`): the theme's own background and text colours, the designed glass as the background alpha, height 24. |
 | `lua/glassy.lua` | The blur rule for the shell's bar (`omarchy-bar` layer), loaded with the theme. |
-| `./extras on menubar` | The three things a theme cannot set: bar background `opaque`, position `top`, the clock format `ddd d MMM HH:mm`. Remembered once, put back by `off` and `uninstall.sh`. |
+| `./extras on menubar` | What a theme cannot set: bar background `opaque`, position `top`, the clock format `ddd d MMM HH:mm`, and the clock at the far right. Remembered once, put back by `off` and `uninstall.sh`. |
 | `./dress` | A dressed theme gets the same bar, rendered from its palette (`colour/dress_files.py: shell_bar_toml`); `--refresh-modules` (`install.sh` runs it) adds it to themes dressed before. |
 
 ## Decisions, with their basis
@@ -57,17 +58,31 @@ Each of these can be overturned; the basis says what would have to change.
    that the compositor re-reads. The bar's alpha is in `shell.toml`, which Omarchy renders when a theme is set; rewriting the generated file of the
    active theme is not a supported edit. So the bar has the designed value. Following the slider would need Omarchy to offer a live way to set the bar's alpha.
 7. **Left: Omarchy's menu icon and the workspaces, untouched. No File / Edit / View.** Omarchy cannot offer an app's real menus to the
-   shell, and a menu that does nothing is worse than none. The bar's widgets are never added, moved or removed by the extra.
-8. **The clock stays where it is (centre), with the macOS format.** macOS keeps the clock at the right; moving the owner's widgets is
-   not the extra's to do. The format is `ddd d MMM HH:mm` (Tue 23 Dec 14:05), set through `omarchy bar set`, and only when the clock
-   has a format of its own on the bar: that command can write a format but not take one back out, so a clock without one is left alone and
-   the output says so. `formatAlt` (right click) and the vertical format are not touched.
+   shell, and a menu that does nothing is worse than none. The extra adds and removes no widget, and moves none but the clock (decision 8).
+8. **The clock goes to the far right, with the macOS format** (owner's request, 2026-12-23: "move the clock to the right like macOS").
+   macOS keeps the clock at the right end of the menu bar. `on` moves `omarchy.clock` to the end of the bar's `right` section
+   (`omarchy bar move omarchy.clock --section right --index N`, which keeps the widget's own options: `format`, `formatAlt`,
+   `verticalFormat`; the tests read `formatAlt` back after the move and after the restore). The format is `ddd d MMM HH:mm`
+   (Tue 23 Dec 14:05), set through `omarchy bar set`, and only when the clock has a format of its own on the bar: that command can
+   write a format but not take one back out, so a clock without one is left alone and the output says so. `formatAlt` (right click)
+   and the vertical format are not touched.
+   - Where the clock was (its section and index) is read from the layout `omarchy bar` itself reads (`shell.json`, or Omarchy's default
+     when there is none; read only, never written by us) and recorded with the other earlier values.
+   - A bar with no `omarchy.clock`, or a clock already at the far right, records and moves nothing, and `on` says so.
+   - With the clock gone from the centre, nothing else is touched: the widgets of `centerBegin` and `centerEnd` stay where they are and
+     the shell centres them as one group, so they meet in the middle of the bar, side by side (see the picture above: indicators and
+     weather). A bar with nothing else in the centre sections has an empty middle, as macOS's has.
+   - The first `on` records the place; a second `on` keeps that record (and moves nothing when the clock is still at the far right).
+     A record of the previous version has no place: a later `on` records the clock's place then, an `off` leaves the clock where it is.
+   - `off` moves the clock back to the recorded section and index only while it is still where we put it, the end of `right`. A clock
+     you moved since (or one with a widget after it now) stays, and `off` says "the clock was moved since: kept as it is"; one already
+     back at its place is "already as before".
 9. **Position top**, as macOS. Set through `omarchy bar position`.
 10. **Put-back discipline** (as the `dock` extra): the first `on` records the background, position and clock format in
-    `~/.local/state/omatosh/menubar.json`; a second `on` never records our own changes as the original. `off` puts back each setting only
+    `~/.local/state/omatosh/menubar.json` (and the clock's place, decision 8); a second `on` never records our own changes as the original. `off` puts back each setting only
     while it is still the one we set, so a change you made since (a double-click on the bar cycles its background) stays, and says so (a setting that already equals the recorded original is reported as already as before).
-    The record is deleted only when everything is back; a failure (no shell for the clock) keeps it and says to run `off` again. A damaged
-    record is named and nothing changes. All edits go through `omarchy bar`, which goes through the running shell (it is not an atomic replace of `shell.json` by us). If the bar cannot be read when `off` runs (for example an invalid `shell.json`), nothing is put back, the record is kept and `off` exits 1; run it again once the bar reads.
+    The record is deleted only when everything is back; a failure (no shell for the clock's format or its move) keeps it and says to run `off` again. A damaged
+    record is named and nothing changes. All edits go through `omarchy bar`, which goes through the running shell (it is not an atomic replace of `shell.json` by us). If the bar cannot be read when `off` runs (for example an invalid `shell.json`, which also hides the layout), nothing is put back, the record is kept and `off` exits 1; run it again once the bar reads.
 11. **Colours.** Text is the theme's foreground; the alert colour (recording, updates) stays Omarchy's default, the theme's red. Over
     the extreme backdrops (pure white for the dark look, pure black for the light) it reads about 2.5:1; it was left alone rather
     than invent a second red.
@@ -76,7 +91,10 @@ Each of these can be overturned; the basis says what would have to change.
 
 - A second `on` applies our values again, also over a setting you changed by hand since the first `on` (the record keeps the first
   originals, so `off` still puts those back only where the setting is still ours).
-- The extra sets the format of the clock widget `omarchy.clock` only. A bar with two clock widgets keeps the other one as it is.
+- The extra formats and moves the clock widget `omarchy.clock` only: the first one on the bar, and a bar with two clock widgets keeps the other one as it is.
+- The clock goes back only to the recorded section and index, which are positions at the time of the first `on`: widgets you added or moved in that section since may make the index land a little off (the shell clamps an index past the end to the end).
+- Far right means the end of the `right` section. A vertical bar (left or right position) is not the extra's case: it sets the position top.
+- A widget added to the `right` section by `omarchy plugin enable` lands after the tray, so before the clock; one put after the clock by an explicit `--index` or `--after` makes the clock "moved" for `off` (it stays, and `off` says so).
 
 ## Not done, on purpose
 
@@ -89,4 +107,4 @@ Each of these can be overturned; the basis says what would have to change.
 `scripts/check` (a few seconds, no compositor): the bar's colours, glass floor, alpha and height (`scripts/check-colors.py`), the renderer
 against the shipped files (`tests/dress_test.py`), the rule (`tests/glassy_test.lua`), the extra in scratch homes (`tests/menubar.sh`).
 `tests/all.sh` also runs `tests/bar.sh` in the private session: the generated `shell.toml`, the bar layer's size, the grey and the text
-contrast read from screenshots over black, white and a checkerboard, and `off`.
+contrast read from screenshots over black, white and a checkerboard, the clock's place read back from the layout and from screenshots over flat black (in the middle before `on`, at the far right after it, the middle empty of its text, the other widgets side by side and not moved, back in the middle after `off`, both themes), and `off`.
