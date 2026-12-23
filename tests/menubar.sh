@@ -33,14 +33,31 @@ case "$2" in
     echo "$5" >"$HOME/bar-format" ;;
   move)
     [[ -z ${STUB_NO_SHELL:-} ]] || exit 1
-    [[ $4 == --section && $6 == --index ]] || exit 2
+    # omarchy bar move ID [--from-section S] [--from-index N] --section S --index N, as PluginRegistry.moveBarEntry does it: with a
+    # --from-index the entry there must be the widget; without, the first one in the shell's section order (barSections)
+    id=$3; shift 3; fs=; fi=null; ts=; ti=
+    while (($#)); do
+      case $1 in
+        --section) ts=$2 ;; --index) ti=$2 ;; --from-section) fs=$2 ;; --from-index) fi=$2 ;; *) exit 2 ;;
+      esac
+      shift 2
+    done
+    [[ -n $ts && -n $ti ]] || exit 2
     f=$HOME/.config/omarchy/shell.json
-    jq --arg id "$3" --arg s "$5" --argjson i "$7" '
-      . as $c | ([.bar.layout | to_entries[] | .key as $k | .value | to_entries[] | select(.value.id == $id) | {s: $k, i: .key}] | first) as $at
-      | if $at == null then error("no such widget") else
-          .bar.layout[$at.s][$at.i] as $e | .bar.layout[$at.s] |= (.[:$at.i] + .[$at.i + 1:])
-          | .bar.layout[$s] = (.bar.layout[$s] // []) | .bar.layout[$s] |= (.[:([$i, length] | min)] + [$e] + .[([$i, length] | min):])
-        end' "$f" >"$f.new" && mv "$f.new" "$f" ;;
+    jq --arg id "$id" --arg s "$ts" --argjson i "$ti" --arg fs "$fs" --argjson fi "$fi" '
+      def eid: if type == "object" then .id else . end;
+      ["left", "centerBegin", "center", "centerEnd", "right", "tray"] as $order
+      | . as $c | (if $fi != null then
+           (if $fs == "" then error("from-index requires from-section")
+            elif (($c.bar.layout[$fs] // [])[$fi] | eid) == $id then {s: $fs, i: $fi}
+            else error("widget at \($fs)[\($fi)] is not \($id)") end)
+         else
+           ([$order[] | select($fs == "" or . == $fs) as $k | ($c.bar.layout[$k] // []) | to_entries[] | select(.value | eid == $id) | {s: $k, i: .key}] | first)
+           // error("could not find widget")
+         end) as $at
+      | $c | .bar.layout[$at.s][$at.i] as $e | .bar.layout[$at.s] |= (.[:$at.i] + .[$at.i + 1:])
+      | .bar.layout[$s] = (.bar.layout[$s] // []) | .bar.layout[$s] |= (.[:([$i, length] | min)] + [$e] + .[([$i, length] | min):])' \
+      "$f" >"$f.new" && mv "$f.new" "$f" ;;
   *) exit 2 ;;
 esac
 STUB
@@ -63,8 +80,12 @@ bar() { echo "$(cat "$home/bar-background") $(cat "$home/bar-position") $(cat "$
 writes() { grep -cE '^omarchy bar (background|position|set|move) .' "$home/calls" 2>/dev/null || true; } # calls that change something
 moves() { grep -c '^omarchy bar move ' "$home/calls" 2>/dev/null || true; }
 # Where the clock is on the bar, "section:index" ("none" with no clock); the other widgets, section by section, without the clock
-clockat() { jq -r '[.bar.layout | to_entries[] | .key as $k | .value | to_entries[] | select(.value.id == "omarchy.clock") | "\($k):\(.key)"] | first // "none"' "$home/.config/omarchy/shell.json"; }
-others() { jq -c '.bar.layout | map_values(map(select(.id != "omarchy.clock") | .id))' "$home/.config/omarchy/shell.json"; }
+# (an entry is an object with an id, or a bare string, as in the real layout)
+eid='def eid: if type == "object" then .id else . end;'
+clockat() { jq -r "$eid"'[.bar.layout | to_entries[] | .key as $k | .value | to_entries[] | select(.value | eid == "omarchy.clock") | "\($k):\(.key)"] | first // "none"' "$home/.config/omarchy/shell.json"; }
+# every clock on the bar, "section:index" each, in the shell's order
+clocks() { jq -r "$eid"'.bar.layout as $l | [("left","centerBegin","center","centerEnd","right","tray") as $k | ($l[$k] // []) | to_entries[] | select(.value | eid == "omarchy.clock") | "\($k):\(.key)"] | join(" ")' "$home/.config/omarchy/shell.json"; }
+others() { jq -c "$eid"'.bar.layout | map_values(map(select(eid != "omarchy.clock") | eid))' "$home/.config/omarchy/shell.json"; }
 clockopt() { jq -r '[.bar.layout[][] | select(.id == "omarchy.clock") | .formatAlt] | first // "none"' "$home/.config/omarchy/shell.json"; }
 status() { run "$root/extras" status menubar; }
 
@@ -297,6 +318,49 @@ grep -q 'could not read the bar' "$scratch/out" || fail "off with the layout unr
 jq '.bar.layout.right = [{id: "omarchy.tray"}, {id: "omarchy.audio"}, {id: "omarchy.power"}, {id: "omarchy.clock", formatAlt: "d MMMM"}] | .bar.layout.center = []' "$scratch/shell.u" >"$home/.config/omarchy/shell.json"
 run "$root/extras" off menubar >/dev/null 2>&1 || fail "off again with the layout readable failed"
 [[ $(clockat) == "center:0" && $(bar) == "none top dddd HH:mm" && ! -e $home/$record ]] || fail "off again: clock '$(clockat)', bar '$(bar)'"
+
+# ---- two clocks on a hand-edited bar: the measured one is moved and put back, the other stays; the record goes only after the move back
+dup_off() { # the rest of the case: off puts clock A back exactly, B stays where it was
+  run "$root/extras" off menubar >"$scratch/out" 2>&1 || fail "$1: off failed: $(cat "$scratch/out")"
+  [[ $(clocks) == "$2" && $(bar) == "none top dddd HH:mm" && ! -e $home/$record ]] || fail "$1: after off the clocks are '$(clocks)' (want '$2'), bar '$(bar)'"
+  [[ $(others) == "$3" ]] || fail "$1: another widget moved: $(others)"
+}
+# clock A in the centre, clock B in the middle of the right section
+new_home v1 none top "dddd HH:mm" '{"left":[{"id":"omarchy.menu"}],"center":[{"id":"omarchy.clock","formatAlt":"A"}],"right":[{"id":"omarchy.tray"},{"id":"omarchy.clock","formatAlt":"B"},{"id":"omarchy.audio"}]}'
+run "$root/extras" on menubar >"$scratch/out" 2>&1 || fail "two clocks: on failed: $(cat "$scratch/out")"
+[[ $(clocks) == "right:1 right:3" && $(jq -c .clockPos "$home/$record") == '{"section":"center","index":0}' ]] || fail "two clocks: on left the clocks at '$(clocks)', record $(jq -c .clockPos "$home/$record")"
+grep -q 'omarchy bar move omarchy.clock --from-section center --from-index 0 --section right' "$home/calls" || fail "two clocks: the move does not name the measured clock: $(grep 'bar move' "$home/calls")"
+[[ $(jq -r '.bar.layout.right[3].formatAlt, .bar.layout.right[1].formatAlt' "$home/.config/omarchy/shell.json" | tr '\n' ' ') == "A B " ]] || fail "two clocks: A is not the one at the end"
+dup_off "two clocks (B in the right section)" "center:0 right:1" '{"left":["omarchy.menu"],"center":[],"right":["omarchy.tray","omarchy.audio"]}'
+[[ $(jq -r '.bar.layout.center[0].formatAlt, .bar.layout.right[1].formatAlt' "$home/.config/omarchy/shell.json" | tr '\n' ' ') == "A B " ]] || fail "two clocks: A and B were swapped"
+# clock A in the centre, clock B (a bare string, as the real layout may have it) at the end of right: already the menu bar, nothing moves
+new_home v2 none top "dddd HH:mm" '{"center":[{"id":"omarchy.clock"}],"right":[{"id":"omarchy.tray"},"omarchy.clock"]}'
+run "$root/extras" on menubar >"$scratch/out" 2>&1 || fail "two clocks (B at the end): on failed"
+[[ $(moves) == 0 && $(clocks) == "center:0 right:1" ]] || fail "two clocks (B at the end): moved a clock: '$(clocks)'"
+run "$root/extras" off menubar >/dev/null 2>&1 || fail "two clocks (B at the end): off failed"
+[[ $(moves) == 0 && $(clocks) == "center:0 right:1" ]] || fail "two clocks (B at the end): off moved a clock: '$(clocks)'"
+# clock A in the middle of left, clock B in the middle of right
+new_home v3 none top "dddd HH:mm" '{"left":[{"id":"omarchy.menu"},{"id":"omarchy.clock","formatAlt":"A"},{"id":"omarchy.workspaces"}],"right":[{"id":"omarchy.clock","formatAlt":"B"},{"id":"omarchy.audio"}]}'
+run "$root/extras" on menubar >/dev/null 2>&1 || fail "two clocks (left, right): on failed"
+[[ $(clocks) == "right:0 right:2" && $(jq -r '.bar.layout.right[2].formatAlt' "$home/.config/omarchy/shell.json") == A ]] || fail "two clocks (left, right): on left '$(clocks)'"
+dup_off "two clocks (left, right)" "left:1 right:0" '{"left":["omarchy.menu","omarchy.workspaces"],"right":["omarchy.audio"]}'
+[[ $(jq -r '.bar.layout.left[1].formatAlt' "$home/.config/omarchy/shell.json") == A ]] || fail "two clocks (left, right): A is not back"
+# the move back fails (no shell): the record stays; with the shell, the next off finishes and only then deletes it
+new_home v4 none top "dddd HH:mm" '{"center":[{"id":"omarchy.clock","formatAlt":"A"}],"right":[{"id":"omarchy.tray"},{"id":"omarchy.clock","formatAlt":"B"},{"id":"omarchy.audio"}]}'
+run "$root/extras" on menubar >/dev/null 2>&1
+run STUB_NO_SHELL=1 "$root/extras" off menubar >/dev/null 2>&1 && fail "two clocks: off without a shell succeeded"
+[[ -f $home/$record && $(clocks) == "right:1 right:3" ]] || fail "two clocks: off without a shell lost the record or moved a clock: '$(clocks)'"
+dup_off "two clocks (off again)" "center:0 right:1" '{"center":[],"right":["omarchy.tray","omarchy.audio"]}'
+
+# ---- a shell.json without a bar key (the shell draws its built-in bar, the clock in the centre) is read like the default file
+new_home w opaque top "$ours"
+echo '{"version":1}' >"$home/.config/omarchy/shell.json"
+[[ $(status) == "menubar off" ]] || fail "no bar key: status is '$(status)' (the default bar has the clock in the centre: not the menu bar)"
+# a blank shell.json is an empty one: the defaults, not 'could not read'
+new_home w2 none top "dddd HH:mm"
+printf ' \n\t\n' >"$home/.config/omarchy/shell.json"
+run "$root/extras" on menubar >"$scratch/out" 2>&1
+grep -q 'could not read' "$scratch/out" && fail "a blank shell.json was called unreadable: $(cat "$scratch/out")"
 
 # ---- the omalook manifest lists it, with a plain label and summary like the others
 jq -e '.extras.available | map(select(.name == "menubar")) | first | .label == "Menu bar" and (.summary | length) > 0 and (.description | length) > 0 and .default == true' \

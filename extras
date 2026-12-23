@@ -281,8 +281,8 @@ dock_off() {
 # ---------------------------------------------------------------- menubar
 # What the theme cannot set: which of Omarchy's three bar backgrounds is on, where the bar is, and the clock's format. The theme's
 # shell.bar.toml gives the bar its slim height and its see-through background, and that background shows only while the bar's
-# background is `opaque` (docs/menubar.md says why not `glassy` or `none`). All three go through `omarchy bar`, which goes through
-# the running shell (it writes shell.json); the earlier values are remembered once (menubar.json), and `off` puts each back
+# background is `opaque` (docs/menubar.md says why not `glassy` or `none`). All three go through `omarchy bar`: `bar background` and `bar position`
+# write shell.json themselves, `bar set` and `bar move` need the running shell. The earlier values are remembered once (menubar.json), and `off` puts each back
 # while it is still the value we set, so a later change of yours is never undone.
 menubar_background=opaque
 menubar_position=top
@@ -302,33 +302,44 @@ menubar_record_ok() {
 # The clock's format as set on the bar; fails when the clock has no format of its own there (not on the bar, or the default).
 clock_format() { omarchy bar get "$menubar_clock" format 2>/dev/null; }
 # Where the clock is on the bar, read (never written) from the layout `omarchy bar` itself reads: shell.json, or Omarchy's default
-# when there is none. Prints "SECTION INDEX RIGHT-LENGTH" (the first clock, sections in the shell's order), or "none" when the bar
-# has no clock; fails when the layout cannot be read.
+# when there is none (an empty or blank file, or one without a `bar` key, which the shell draws its built-in bar for). Prints
+# "SECTION INDEX RIGHT-LENGTH IS-END": the first clock found (sections in the shell's order), the length of the right section, and
+# `end` when the LAST entry of the right section is a clock (any clock: that is the far right), else `-`. "none" when the bar has no
+# clock; fails when the layout cannot be read.
 clock_place() {
-  local file=$shell_json
-  [[ -s $file ]] || file=${OMARCHY_PATH:-/usr/share/omarchy}/config/omarchy/shell.json
+  local file=$shell_json bar
+  local defaults=${OMARCHY_PATH:-/usr/share/omarchy}/config/omarchy/shell.json
+  [[ -n $(tr -d '[:space:]' <"$file" 2>/dev/null) ]] || file=$defaults
+  bar=$(jq -r 'if (.bar | type) == "object" then "yes" else "no" end' "$file" 2>/dev/null) || return 1
+  [[ $bar == yes ]] || file=$defaults
   jq -er --arg id "$menubar_clock" '
     def eid: if type == "object" then (.id // "" | tostring) else tostring end;
     (.bar.layout // {}) as $l
+    | ($l.right // []) as $r
+    | (if ($r | length) > 0 and ($r[-1] | eid == $id) then "end" else "-" end) as $end
     | [("left", "centerBegin", "center", "centerEnd", "right", "tray") as $s | ($l[$s] // []) as $e
-       | range(0; $e | length) as $i | select($e[$i] | eid == $id) | "\($s) \($i) \(($l.right // []) | length)"]
+       | range(0; $e | length) as $i | select($e[$i] | eid == $id) | "\($s) \($i) \($r | length) \($end)"]
     | first // "none"' "$file" 2>/dev/null
 }
-# clock_token PLACE: the word `end` for the clock at the end of the right section, "SECTION:INDEX" elsewhere, nothing with no clock.
+# clock_token PLACE: the word `end` for a clock at the end of the right section, "SECTION:INDEX" elsewhere, nothing with no clock.
 clock_token() {
-  local section index len
+  local section index len end
   [[ $1 != none ]] || return 0
-  read -r section index len <<<"$1"
-  if [[ $section == right && $index == $((len - 1)) ]]; then echo "$menubar_far_right"; else echo "$section:$index"; fi
+  read -r section index len end <<<"$1"
+  if [[ $end == end ]]; then echo "$menubar_far_right"; else echo "$section:$index"; fi
 }
-# move_clock SECTION:INDEX or "end": `omarchy bar move` keeps the widget's own options. The index is clamped to the section's
-# length by the shell, so a large one is the end.
-move_clock() {
-  if [[ $1 == "$menubar_far_right" ]]; then
-    omarchy bar move "$menubar_clock" --section right --index 100000
-  else
-    omarchy bar move "$menubar_clock" --section "${1%%:*}" --index "${1##*:}"
-  fi
+# Both moves name the exact entry (--from-section, --from-index), so a second clock on a hand-edited bar is never the one moved.
+# move_clock_to_end PLACE: the clock measured in PLACE goes to the end of the right section (the shell clamps the large index).
+move_clock_to_end() {
+  local section index
+  read -r section index _ <<<"$1"
+  omarchy bar move "$menubar_clock" --from-section "$section" --from-index "$index" --section right --index 100000
+}
+# restore_clock SECTION:INDEX: the clock at the end of the right section (measured in $place by menubar_off) goes back there.
+restore_clock() {
+  local len
+  read -r _ _ len _ <<<"$place"
+  omarchy bar move "$menubar_clock" --from-section right --from-index $((len - 1)) --section "${1%%:*}" --index "${1##*:}"
 }
 
 menubar_check() { :; }
@@ -390,7 +401,7 @@ menubar_on() {
     echo "the bar is a menu bar: $menubar_position, the Glassy theme's frosted background; the clock keeps its own format (it has none set on the bar)"
   fi
   if ((movable)); then
-    if move_clock "$menubar_far_right"; then
+    if move_clock_to_end "$place"; then
       echo "the clock is at the far right, as in macOS"
     else
       echo "extras: could not move the clock (is the Omarchy shell running?). Start it, then run: ./extras on menubar" >&2; rc=1
@@ -419,7 +430,7 @@ put_back() {
 menubar_off() {
   [[ -f $menubar_record ]] || return 0
   menubar_record_ok || return 1
-  local rc=0 want format background position want_pos place=""
+  local rc=0 want format background position want_pos place="" # place: read by restore_clock
   want_pos=$(mrec '.clockPos // empty | "\(.section):\(.index)"')
   # Read the bar first: an unreadable bar is not a changed one, and the record is the only copy of the earlier values.
   if ! { background=$(omarchy bar background 2>/dev/null) && position=$(omarchy bar position 2>/dev/null) &&
@@ -435,9 +446,9 @@ menubar_off() {
     format=$(clock_format) || format=
     put_back "clock format" "$format" "$menubar_format" "$want" omarchy bar set "$menubar_clock" format || rc=1
   fi
-  # The clock goes back only while it is still at the far right where we put it; one you moved since stays where you put it.
+  # The clock goes back only while the end of the right section is still a clock (the one we put there); one you moved since stays where you put it.
   if [[ -n $want_pos ]]; then
-    put_back_verb=moved put_back "clock" "$(clock_token "$place")" "$menubar_far_right" "$want_pos" move_clock || rc=1
+    put_back_verb=moved put_back "clock" "$(clock_token "$place")" "$menubar_far_right" "$want_pos" restore_clock || rc=1
   fi
   if ((rc == 0)); then
     rm -f "$menubar_record"

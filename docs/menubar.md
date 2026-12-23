@@ -61,19 +61,23 @@ Each of these can be overturned; the basis says what would have to change.
    shell, and a menu that does nothing is worse than none. The extra adds and removes no widget, and moves none but the clock (decision 8).
 8. **The clock goes to the far right, with the macOS format** (owner's request, 2026-12-23: "move the clock to the right like macOS").
    macOS keeps the clock at the right end of the menu bar. `on` moves `omarchy.clock` to the end of the bar's `right` section
-   (`omarchy bar move omarchy.clock --section right --index N`, which keeps the widget's own options: `format`, `formatAlt`,
+   (`omarchy bar move omarchy.clock --from-section S --from-index N --section right --index N`, naming the exact entry measured, which keeps the widget's own options: `format`, `formatAlt`,
    `verticalFormat`; the tests read `formatAlt` back after the move and after the restore). The format is `ddd d MMM HH:mm`
    (Tue 23 Dec 14:05), set through `omarchy bar set`, and only when the clock has a format of its own on the bar: that command can
    write a format but not take one back out, so a clock without one is left alone and the output says so. `formatAlt` (right click)
    and the vertical format are not touched.
    - Where the clock was (its section and index) is read from the layout `omarchy bar` itself reads (`shell.json`, or Omarchy's default
-     when there is none; read only, never written by us) and recorded with the other earlier values.
+     when it is empty or blank, or has no `bar` key, as the shell then draws its built-in bar; read only, never written by us) and
+     recorded with the other earlier values.
    - A bar with no `omarchy.clock`, or a clock already at the far right, records and moves nothing, and `on` says so.
    - With the clock gone from the centre, nothing else is touched: the widgets of `centerBegin` and `centerEnd` stay where they are and
      the shell centres them as one group, so they meet in the middle of the bar, side by side (see the picture above: indicators and
      weather). A bar with nothing else in the centre sections has an empty middle, as macOS's has.
    - The first `on` records the place; a second `on` keeps that record (and moves nothing when the clock is still at the far right).
      A record of the previous version has no place: a later `on` records the clock's place then, an `off` leaves the clock where it is.
+   - A hand-edited bar with two clocks: the first one found (the shell's section order) is the one moved, by its exact section and
+     index, so the other stays where it is; `off` moves back the entry at the end of `right`, by its exact index. A bar whose `right`
+     already ends with a clock counts as already at the far right, and nothing is moved.
    - `off` moves the clock back to the recorded section and index only while it is still where we put it, the end of `right`. A clock
      you moved since (or one with a widget after it now) stays, and `off` says "the clock was moved since: kept as it is"; one already
      back at its place is "already as before".
@@ -82,7 +86,7 @@ Each of these can be overturned; the basis says what would have to change.
     `~/.local/state/omatosh/menubar.json` (and the clock's place, decision 8); a second `on` never records our own changes as the original. `off` puts back each setting only
     while it is still the one we set, so a change you made since (a double-click on the bar cycles its background) stays, and says so (a setting that already equals the recorded original is reported as already as before).
     The record is deleted only when everything is back; a failure (no shell for the clock's format or its move) keeps it and says to run `off` again. A damaged
-    record is named and nothing changes. All edits go through `omarchy bar`, which goes through the running shell (it is not an atomic replace of `shell.json` by us). If the bar cannot be read when `off` runs (for example an invalid `shell.json`, which also hides the layout), nothing is put back, the record is kept and `off` exits 1; run it again once the bar reads.
+    record is named and nothing changes. All edits go through `omarchy bar`: `bar background` and `bar position` write `shell.json` themselves (`omarchy-shell-config`), only `bar set` (the clock format) and `bar move` (the clock) need the running shell (we never replace `shell.json` ourselves). If the bar cannot be read when `off` runs (for example an invalid `shell.json`, which also hides the layout), nothing is put back, the record is kept and `off` exits 1; run it again once the bar reads.
 11. **Colours.** Text is the theme's foreground; the alert colour (recording, updates) stays Omarchy's default, the theme's red. Over
     the extreme backdrops (pure white for the dark look, pure black for the light) it reads about 2.5:1; it was left alone rather
     than invent a second red.
@@ -91,10 +95,10 @@ Each of these can be overturned; the basis says what would have to change.
 
 - A second `on` applies our values again, also over a setting you changed by hand since the first `on` (the record keeps the first
   originals, so `off` still puts those back only where the setting is still ours).
-- The extra formats and moves the clock widget `omarchy.clock` only: the first one on the bar, and a bar with two clock widgets keeps the other one as it is.
+- The extra formats and moves the clock widget `omarchy.clock` only: the first one on the bar, and a bar with two clock widgets keeps the other one where it is.
 - The clock goes back only to the recorded section and index, which are positions at the time of the first `on`: widgets you added or moved in that section since may make the index land a little off (the shell clamps an index past the end to the end).
 - Far right means the end of the `right` section. A vertical bar (left or right position) is not the extra's case: it sets the position top.
-- A widget added to the `right` section by `omarchy plugin enable` lands after the tray, so before the clock; one put after the clock by an explicit `--index` or `--after` makes the clock "moved" for `off` (it stays, and `off` says so).
+- A widget added to the `right` section by `omarchy plugin enable` lands after the tray, so before the clock only while the tray is in `right` and before the clock (without the tray there, or with the tray after the clock, it may land after it); one put after the clock by an explicit `--index` or `--after` makes the clock "moved" for `off` (it stays, and `off` says so).
 
 ## Not done, on purpose
 
