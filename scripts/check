@@ -29,23 +29,12 @@ done
 mkdir -p "$scratch/cfg"
 (cd "$root" && XDG_CONFIG_HOME="$scratch/cfg" lua tests/glassy_test.lua) || failed=1
 
-# ---- palettes, backgrounds
+# ---- palettes; the themes ship no wallpapers (Omarchy draws a background from a theme's colours)
 python3 "$root/scripts/check-colors.py" || failed=1
 for t in "$root"/themes/*/; do
-  n=$(find "$t/backgrounds" -name '*.jpg' | wc -l)
-  ((n >= 2)) || fail "$(basename "$t"): fewer than 2 backgrounds"
-  while read -r f; do
-    read -r w h < <(identify -format '%w %h' "$f" 2>/dev/null || echo "0 0")
-    ((w >= 2560 && h >= 1440)) || fail "$f is smaller than 2560x1440"
-    (($(stat -c %s "$f") < 2200000)) || fail "$f is over about 2 MB"
-  done < <(find "$t/backgrounds" -name '*.jpg')
+  [[ ! -e $t/backgrounds ]] || fail "$(basename "$t"): ships a backgrounds folder"
 done
 [[ -f $root/CREDITS.md ]] || fail "CREDITS.md missing"
-for t in "$root"/themes/*/; do
-  while read -r f; do
-    grep -q "$(basename "$f")" "$root/CREDITS.md" || fail "CREDITS.md does not list $(basename "$f")"
-  done < <(find "$t/backgrounds" -name '*.jpg')
-done
 
 # ---- terminal files: Omarchy's template output, plus Glassy's see-through lines and nothing else
 omarchy_path=${OMARCHY_PATH:-/usr/share/omarchy}
@@ -99,7 +88,7 @@ for t in glassy glassy-light; do
   for f in colors.toml hyprland.lua glassy.lua ghostty.conf foot.ini .omatosh; do
     [[ -f $themes/$t/$f ]] || fail "install: $t/$f missing"
   done
-  [[ -n $(ls "$themes/$t/backgrounds" 2>/dev/null) ]] || fail "install: $t has no backgrounds"
+  [[ ! -e $themes/$t/backgrounds ]] || fail "install: $t has a backgrounds folder (the look ships no wallpapers)"
   cmp -s "$root/lua/glassy.lua" "$themes/$t/glassy.lua" || fail "install: $t/glassy.lua is not the shared file"
 done
 [[ $(cat "$home/.local/state/omatosh/previous-theme" 2>/dev/null) == tokyo-night ]] || fail "install: previous theme not recorded"
@@ -130,6 +119,14 @@ echo glassy >"$home/.local/state/omarchy/current/theme.name"
 expect "reinstall while active" run "$root/install.sh"
 [[ $(cat "$home/.local/state/omatosh/previous-theme") == tokyo-night ]] || fail "reinstall: previous theme overwritten by a Glassy one"
 [[ $(cat "$home/.config/omatosh/glassy.conf") == "corners = 7" ]] || fail "reinstall: touched the settings file"
+# an earlier install left wallpapers in the look's own theme folders: a reinstall removes them there, and only there
+for t in glassy glassy-light; do mkdir -p "$themes/$t/backgrounds" && echo old >"$themes/$t/backgrounds/1-old.jpg"; done
+mkdir -p "$themes/mine/backgrounds" "$home/.config/omarchy/backgrounds/glassy"
+echo mine >"$themes/mine/backgrounds/1.jpg"; echo mine >"$home/.config/omarchy/backgrounds/glassy/user.jpg"
+run "$root/install.sh" >"$scratch/out" 2>&1 || fail "reinstall over old wallpapers: failed"
+for t in glassy glassy-light; do [[ ! -e $themes/$t/backgrounds ]] || fail "reinstall: the old wallpapers of $t linger"; done
+[[ $(cat "$themes/mine/backgrounds/1.jpg") == mine && $(cat "$home/.config/omarchy/backgrounds/glassy/user.jpg") == mine ]] || fail "reinstall: touched a wallpaper that is not the look's own"
+grep -q "glassy is active" "$scratch/out" || fail "reinstall: the active theme lost its wallpapers and no reload hint was given"
 echo stale >"$plugin/stale.txt"
 expect "reinstall again" run "$root/install.sh"
 [[ ! -e $plugin/stale.txt ]] || fail "reinstall: did not replace the plugin folder"

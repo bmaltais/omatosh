@@ -13,7 +13,13 @@ wallpaper, font, icon, sound or logo; the name only says what the look is going 
 
 Frosted-glass windows with big rounded corners and soft shadows, titlebars with red / yellow / green
 buttons on the left (symbols show when the pointer is over them, grey when the window is not
-focused), see-through foot and Ghostty terminals, and two wallpapers for each theme.
+focused), see-through foot and Ghostty terminals.
+
+**No wallpapers.** The look ships none: a theme with no `backgrounds/` folder gets a background drawn from its colours by
+Omarchy. To get wallpapers, pick themes from the Omarchy marketplace: `omarchy theme install URL`, then
+`./dress --install URL` to wear the look (with [omalook](https://github.com/bmaltais/omalook): `omalook dress --install URL`),
+or dress a local theme with `./dress THEME`. The screenshots above were taken over NASA public-domain pictures that are no longer
+shipped (see `CREDITS.md`).
 
 ## Install
 
@@ -230,5 +236,4 @@ drives the settings panel with a virtual pointer and keyboard. See `tests/sessio
 ## Licence
 
 MIT, see `LICENSE`. The idea of wrapping Omarchy's titlebar setup comes from
-[robertgarcia/omarchy-macos](https://github.com/robertgarcia/omarchy-macos) (MIT). Wallpapers and
-other credits are in `CREDITS.md`.
+[robertgarcia/omarchy-macos](https://github.com/robertgarcia/omarchy-macos) (MIT). Credits are in `CREDITS.md`.

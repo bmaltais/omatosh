@@ -135,7 +135,12 @@ env -i "${base_env[@]}" "$root/install.sh" >"$out/install.log" 2>&1 || { cat "$o
 if [[ -d $H/.config/omarchy/themes/$theme || -d $OMARCHY/themes/$theme ]]; then
   use_theme "$theme" || exit 1
 fi
+# The look ships no wallpaper, so the session draws its own backdrop: a seeded plasma, with bright and dark parts and
+# enough detail for the blur to show. Without ImageMagick the session shows whatever the theme set linked.
 wallpaper=$(readlink -f "$H/.local/state/omarchy/current/background")
+if command -v magick >/dev/null && magick -seed 7 -size "${W}x${HGT}" plasma:fractal "$RT/backdrop.png" 2>/dev/null; then
+  wallpaper=$RT/backdrop.png
+fi
 
 # --- start sway (headless), and Hyprland as its client
 cat >"$RT/sway.conf" <<CONF

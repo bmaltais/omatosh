@@ -57,6 +57,8 @@ for name in "${themes[@]}"; do
   cp -R "$here/themes/$name/." "$stage/"
   cp "$here/lua/glassy.lua" "$stage/glassy.lua"
   echo "Installed by omatosh install.sh. Reinstalling replaces this folder; uninstall.sh removes it." >"$stage/$marker"
+  # The look ships no wallpapers (no backgrounds/ folder). An earlier version did: replacing the look's own folder whole also
+  # removes the wallpapers it installed there, and nothing outside this folder.
   rm -rf "${dest:?}/$name"
   mv "$stage" "$dest/$name"
   echo "installed $name"

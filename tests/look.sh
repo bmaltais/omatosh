@@ -1,4 +1,4 @@
-# Scenario: a terminal, a files window and Ghostty, first side by side over the wallpaper, then
+# Scenario: a terminal, a files window and Ghostty, first side by side over the test backdrop, then
 # overlapping with one unfocused. Screenshots: apart.png and overlap.png.
 # shellcheck shell=bash
 # Sourced by session.sh.
@@ -42,7 +42,7 @@ shot hover
 hc clients | grep -E "class:|floating:|at:" | paste - - - | head
 echo "config errors: $(hc configerrors)"
 
-# Text on the brightest and the darkest parts of the wallpaper: two terminals low on the screen, away from the others.
+# Text on the brightest and the darkest parts of the test backdrop: two terminals low on the screen, away from the others.
 hc dispatch 'hl.dsp.window.close({ window = "class:folio" })' >/dev/null
 launch foot -T "Left" sh -c 'ls --color=always -R /usr/share/omarchy/default | head -40; exec sleep 600'
 launch foot -T "Right" sh -c 'ls --color=always -R /usr/share/omarchy/default | head -40; exec sleep 600'

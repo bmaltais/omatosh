@@ -1,5 +1,5 @@
 # Scenario: foot and Ghostty with the same settings look the same, at several Glass values.
-# Each one opens alone in the same place over the wallpaper, so the same backdrop is under both, and a
+# Each one opens alone in the same place over the test backdrop, so the same backdrop is under both, and a
 # patch of empty terminal is compared. Screenshots: foot-GLASS.png and ghostty-GLASS.png.
 # shellcheck shell=bash disable=SC2329,SC2154
 # Sourced by session.sh.
