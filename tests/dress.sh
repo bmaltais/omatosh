@@ -14,6 +14,8 @@ fail() { echo "FAIL: $*"; failed=1; }
 # The manifest tells omalook that this look dresses (`omalook dress`, `omalook accent`): the two commands exist and run
 [[ $(jq -c '.dress' "$root/omalook.json") == '{"command":["./dress"],"accentCommand":["./accent"]}' ]] || fail "omalook.json: dress is not {command ./dress, accentCommand ./accent}"
 [[ -x $root/dress && -x $root/accent ]] || fail "omalook.json names ./dress and ./accent, which are not both executable"
+# the panel shows these plain words: the look's label and tagline, and a label and a summary for every extra
+jq -e '(.label | type == "string" and length > 0) and (.tagline | type == "string" and length > 0) and all(.extras.available[]; (.label | type == "string" and length > 0) and (.summary | type == "string" and length > 0))' "$root/omalook.json" >/dev/null || fail "omalook.json: the look or an extra has no label, tagline or summary"
 # and omalook, when it sits next to this repo, accepts the manifest
 if [[ -x $HOME/github/omalook/omalook ]]; then
   "$HOME/github/omalook/omalook" validate "$root/omalook.json" >"$scratch/validate.out" 2>&1 || fail "omalook validate: $(cat "$scratch/validate.out")"

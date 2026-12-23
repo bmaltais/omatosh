@@ -2,6 +2,8 @@
   "schemaVersion": 1,
   "name": "macos",
   "title": "macOS look (omatosh, Glassy)",
+  "label": "macOS",
+  "tagline": "Menu bar on top, dock, rounded glass",
   "marker": ".omatosh",
   "themes": {"dark": "glassy", "light": "glassy-light"},
   "source": {"git": "https://github.com/bmaltais/omatosh"},
@@ -12,7 +14,8 @@
   "extras": {
     "command": ["./extras"],
     "available": [
-      {"name": "panel", "description": "the Glassy settings panel, an icon on the bar", "default": true}
+      {"name": "panel", "description": "the Glassy settings panel, an icon on the bar", "default": true,
+       "label": "Glassy settings", "summary": "A settings icon on the bar that opens a small window to change the look."}
     ]
   }
 }
