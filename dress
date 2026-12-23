@@ -681,7 +681,7 @@ def main(argv):
     parser.add_argument("--all", action="store_true", help="dress every installed theme you added that is not dressed yet (switches nothing)")
     parser.add_argument("--include-omarchy", action="store_true", help="with --all: Omarchy's own themes too")
     parser.add_argument("--refresh-stale", action="store_true", help="dress again every dressed theme whose source theme changed")
-    parser.add_argument("--refresh-modules", action="store_true", help="bring the glassy.lua of every dressed theme up to date")
+    parser.add_argument("--refresh-modules", action="store_true", help="bring the glassy.lua and the bar (shell.bar.toml) of every dressed theme up to date")
     parser.add_argument("--remove", metavar="THEME", help="delete macos-THEME, a folder this command made")
     args = parser.parse_args(argv)
     accent = KEEP

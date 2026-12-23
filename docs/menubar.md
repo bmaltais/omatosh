@@ -65,12 +65,18 @@ Each of these can be overturned; the basis says what would have to change.
 9. **Position top**, as macOS. Set through `omarchy bar position`.
 10. **Put-back discipline** (as the `dock` extra): the first `on` records the background, position and clock format in
     `~/.local/state/omatosh/menubar.json`; a second `on` never records our own changes as the original. `off` puts back each setting only
-    while it is still the one we set, so a change you made since (a double-click on the bar cycles its background) stays, and says so.
+    while it is still the one we set, so a change you made since (a double-click on the bar cycles its background) stays, and says so (a setting that already equals the recorded original is reported as already as before).
     The record is deleted only when everything is back; a failure (no shell for the clock) keeps it and says to run `off` again. A damaged
-    record is named and nothing changes. All edits go through `omarchy bar`, which replaces `shell.json` atomically.
+    record is named and nothing changes. All edits go through `omarchy bar`, which goes through the running shell (it is not an atomic replace of `shell.json` by us). If the bar cannot be read when `off` runs (for example an invalid `shell.json`), nothing is put back, the record is kept and `off` exits 1; run it again once the bar reads.
 11. **Colours.** Text is the theme's foreground; the alert colour (recording, updates) stays Omarchy's default, the theme's red. Over
     the extreme backdrops (pure white for the dark look, pure black for the light) it reads about 2.5:1; it was left alone rather
     than invent a second red.
+
+## Known limits
+
+- A second `on` applies our values again, also over a setting you changed by hand since the first `on` (the record keeps the first
+  originals, so `off` still puts those back only where the setting is still ours).
+- The extra sets the format of the clock widget `omarchy.clock` only. A bar with two clock widgets keeps the other one as it is.
 
 ## Not done, on purpose
 

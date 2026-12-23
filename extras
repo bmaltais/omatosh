@@ -6,7 +6,7 @@
 #           (enabled) and Omarchy's dock is turned off. Off puts back what was there before, once remembered in
 #           ~/.local/state/omatosh/dock.json (StartBar's enabled state and its settings, the dock's settings and plugin state)
 #   menubar the bar as a macOS menu bar: its background is `opaque` (what shows the Glassy theme's own slim frosted bar, see
-#           docs/menubar.md), its position top, and the clock's format "ddd d MMM HH:mm" (Tue 23 Dec 14:05). Nothing on the
+#           docs/menubar.md), its position top, and, when the clock already has a format of its own on the bar, its format "ddd d MMM HH:mm" (Tue 23 Dec 14:05). Nothing on the
 #           bar is moved, added or removed. Off puts back what was there, once remembered in ~/.local/state/omatosh/menubar.json,
 #           each setting only while it is still the one we set (a later choice of yours stays)
 # Usage: extras on NAME...|all     turn on (the plugin files must be installed: ./install.sh)
@@ -278,8 +278,8 @@ dock_off() {
 # ---------------------------------------------------------------- menubar
 # What the theme cannot set: which of Omarchy's three bar backgrounds is on, where the bar is, and the clock's format. The theme's
 # shell.bar.toml gives the bar its slim height and its see-through background, and that background shows only while the bar's
-# background is `opaque` (docs/menubar.md says why not `glassy` or `none`). All three go through `omarchy bar`, which edits
-# shell.json atomically and tells the shell; the earlier values are remembered once (menubar.json), and `off` puts each back
+# background is `opaque` (docs/menubar.md says why not `glassy` or `none`). All three go through `omarchy bar`, which goes through
+# the running shell (it writes shell.json); the earlier values are remembered once (menubar.json), and `off` puts each back
 # while it is still the value we set, so a later change of yours is never undone.
 menubar_background=opaque
 menubar_position=top
@@ -339,29 +339,36 @@ menubar_on() {
   fi
   return $rc
 }
+# put_back WHAT NOW OURS WANT SETCMD...: one setting of the bar on `off`. NOW is what the bar has, "" when it could not be read.
+# Only a setting that still is ours is put back; one that the owner changed since stays (and is said so).
+put_back() {
+  local what=$1 now=$2 ours=$3 want=$4
+  shift 4
+  if [[ $now == "$ours" ]]; then
+    [[ $want == "$ours" ]] && return 0
+    "$@" "$want" || { echo "extras: could not put the $what back." >&2; return 1; }
+  elif [[ $now == "$want" ]]; then
+    echo "the $what is already as before"
+  else
+    echo "the $what was changed since: kept as it is"
+  fi
+}
 menubar_off() {
   [[ -f $menubar_record ]] || return 0
   menubar_record_ok || return 1
-  local rc=0 want format
-  want=$(mrec .background)
-  if [[ $(omarchy bar background 2>/dev/null) != "$menubar_background" ]]; then
-    echo "the bar background was changed since: kept as it is"
-  elif [[ $want != "$menubar_background" ]]; then
-    omarchy bar background "$want" || { echo "extras: could not put the bar background back." >&2; rc=1; }
+  local rc=0 want format background position
+  # Read the bar first: an unreadable bar is not a changed one, and the record is the only copy of the earlier values.
+  if ! { background=$(omarchy bar background 2>/dev/null) && position=$(omarchy bar position 2>/dev/null); }; then
+    echo "extras: could not read the bar's settings; nothing was put back and the record is kept. Run ./extras off menubar again when the bar can be read." >&2
+    return 1
   fi
-  want=$(mrec .position)
-  if [[ $(omarchy bar position 2>/dev/null) != "$menubar_position" ]]; then
-    echo "the bar position was changed since: kept as it is"
-  elif [[ $want != "$menubar_position" ]]; then
-    omarchy bar position "$want" || { echo "extras: could not put the bar position back." >&2; rc=1; }
-  fi
+  put_back "bar background" "$background" "$menubar_background" "$(mrec .background)" omarchy bar background || rc=1
+  put_back "bar position" "$position" "$menubar_position" "$(mrec .position)" omarchy bar position || rc=1
   want=$(mrec .clock)
-  if [[ $want != null ]] && format=$(clock_format); then
-    if [[ $format != "$menubar_format" ]]; then
-      echo "the clock format was changed since: kept as it is"
-    elif [[ $want != "$menubar_format" ]]; then
-      omarchy bar set "$menubar_clock" format "$want" || { echo "extras: could not put the clock format back (is the Omarchy shell running?)." >&2; rc=1; }
-    fi
+  if [[ $want != null ]]; then
+    # The bar was readable above, so a failure here is a clock with no format of its own any more: not ours, so it stays.
+    format=$(clock_format) || format=
+    put_back "clock format" "$format" "$menubar_format" "$want" omarchy bar set "$menubar_clock" format || rc=1
   fi
   if ((rc == 0)); then
     rm -f "$menubar_record"

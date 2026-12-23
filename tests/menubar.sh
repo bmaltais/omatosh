@@ -142,6 +142,33 @@ new_home i none top "dddd HH:mm"
 run STUB_NO_BAR=1 "$root/extras" on menubar >"$scratch/out" 2>&1 && fail "on succeeded with the bar unreadable"
 [[ ! -e $home/$record && $(writes) == 0 ]] || fail "on with the bar unreadable: made a record or a change"
 
+# ---- the bar cannot be read on off: the record (the only copy of the earlier values) stays, nothing is restored, a rerun finishes it
+new_home m none top "dddd HH:mm"
+run "$root/extras" on menubar >/dev/null 2>&1
+before=$(bar)
+run STUB_NO_BAR=1 "$root/extras" off menubar >"$scratch/out" 2>&1 && fail "off succeeded with the bar unreadable"
+[[ -f $home/$record ]] || fail "off with the bar unreadable: deleted the record"
+[[ $(bar) == "$before" ]] || fail "off with the bar unreadable: changed the bar: '$(bar)'"
+grep -q 'back as it was' "$scratch/out" && fail "off with the bar unreadable: said the bar is back"
+grep -q 'could not read the bar' "$scratch/out" || fail "off with the bar unreadable: did not say so"
+grep -q 'kept as it is' "$scratch/out" && fail "off with the bar unreadable: called it a change of the owner's"
+run STUB_NO_BAR=1 "$root/extras" off all >/dev/null 2>&1 && fail "off all succeeded with the bar unreadable"
+[[ -f $home/$record ]] || fail "off all with the bar unreadable: deleted the record"
+run "$root/extras" on menubar >/dev/null 2>&1
+run STUB_NO_BAR=1 "$root/uninstall.sh" >/dev/null 2>&1
+[[ -f $home/$record ]] || fail "uninstall with the bar unreadable: deleted the record"
+run "$root/extras" off menubar >/dev/null 2>&1 || fail "off again with the bar readable failed"
+[[ $(bar) == "none top dddd HH:mm" && ! -e $home/$record ]] || fail "off again: '$(bar)'"
+
+# ---- settings that already equal the recorded original are 'already as before', not 'changed since'
+new_home n none top "dddd HH:mm"
+run "$root/extras" on menubar >/dev/null 2>&1
+echo none >"$home/bar-background"
+run "$root/extras" off menubar >"$scratch/out" 2>&1 || fail "off (already as before) failed"
+grep -q 'bar background is already as before' "$scratch/out" || fail "off: did not say the background is already as before"
+grep -q 'kept as it is' "$scratch/out" && fail "off: called a value equal to the original a change"
+[[ $(bar) == "none top dddd HH:mm" ]] || fail "off (already as before): '$(bar)'"
+
 # ---- uninstall.sh puts the bar back, with the other extras
 new_home j none top "dddd HH:mm"
 run "$root/extras" on menubar >/dev/null 2>&1
