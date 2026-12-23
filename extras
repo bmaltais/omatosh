@@ -70,8 +70,13 @@ panel_off() {
 # ---------------------------------------------------------------- dock
 # The Omarchy dock is a first-party plugin (omarchy.dock) that can itself be disabled, and `omarchy dock` sets only its
 # position, visibility and background: so the earlier state of all four things is remembered, once (dock.json), and put back.
-# Disabling a third-party plugin also deletes its entry in shell.json, with its settings (StartBar's pins, alignment ...);
-# enabling it again writes a bare entry. So StartBar's entry is remembered too, and merged back after it is enabled.
+# Disabling a third-party plugin also deletes its entry in shell.json, with its settings (StartBar's pins, alignment ...), and
+# the shell may rewrite shell.json from its own copy at any time. So StartBar's entry is remembered, and `off` puts it back in
+# ONE edit of shell.json that writes the whole entry (the shell counts a third-party plugin as enabled when its entry is in
+# plugins[] and starts it when it reads the file: PluginRegistry.isEnabled, shell.qml onShellConfigChanged -> _syncServices),
+# rather than `omarchy plugin enable` (a bare entry) followed by a merge, which two writers could interleave. The edit is
+# checked by reading the file again, and repeated (3 tries) when the shell overwrote it; the record is deleted only when it is
+# confirmed, because once StartBar is disabled the record holds the only copy of its settings.
 plugins_list=
 # Reads `omarchy plugin list` (the running shell answers); fails when it cannot.
 read_plugins() {
@@ -93,7 +98,67 @@ dock_settings() {
 startbar_entry() {
   jq -c --arg id "$startbar_id" '[.plugins[]? | select(type == "object" and .id == $id)] | first // null' "$shell_json" 2>/dev/null || echo null
 }
-rec() { jq -r "$1" "$dock_record"; } # rec FILTER: a value of the record
+rec() { jq -r "$1" "$dock_record"; }  # rec FILTER: a value of the record, as text
+recj() { jq -c "$1" "$dock_record"; } # recj FILTER: a value of the record, as JSON
+# The record must be ours and whole: a damaged one is said so, and nothing changes (set -e would stop without a word).
+record_ok() {
+  jq -e '(.startbar | type) == "object" and (.dock | type) == "object" and (.startdock | type) == "string"' "$dock_record" >/dev/null 2>&1 && return 0
+  echo "extras: $dock_record is damaged; nothing was changed. If you know StartBar and the dock are as you want them, delete it." >&2
+  return 1
+}
+
+# shell_edit JQ-ARGS...: replaces shell.json (or the file it links to) with the output of `jq ARGS... shell.json`, in a temporary
+# file of the same folder, keeping its mode (the real file is 0600). Fails, leaving the file as it was, when the result is no JSON.
+shell_edit() {
+  local real tmp
+  real=$(readlink -f "$shell_json")
+  tmp=$(mktemp "$real.XXXXXX") || return 1
+  if jq "$@" "$real" >"$tmp" && jq -e . "$tmp" >/dev/null && chmod --reference="$real" "$tmp" && mv "$tmp" "$real"; then
+    return 0
+  fi
+  rm -f "$tmp"
+  echo "extras: could not edit $shell_json; left as it was." >&2
+  return 1
+}
+polls=${OMATOSH_DOCK_POLLS:-20} # 0.15 s each: how long to wait for the shell to take a write of ours
+
+# What StartBar's entry has to be after the restore: the remembered one, with the keys the entry has now winning.
+startbar_expected() {
+  jq -c --argjson saved "$(recj '.startbar.entry // {}')" --arg id "$startbar_id" \
+    '$saved + ([(.plugins // [])[]? | select(type == "object" and .id == $id)] | first // {}) + {id: $id}' "$shell_json"
+}
+# Whether shell.json holds EXPECTED as StartBar's entry (every key, same value) and the shell says StartBar is enabled.
+startbar_confirmed() {
+  jq -e --argjson want "$1" --arg id "$startbar_id" \
+    '[(.plugins // [])[]? | select(type == "object" and .id == $id)] | first | . != null and (. == $want)' "$shell_json" >/dev/null 2>&1 &&
+    read_plugins && [[ $(plugin_state "$startbar_id") == enabled ]]
+}
+# Puts StartBar's remembered entry back and confirms it, or says what is wrong (returns 1).
+startbar_restore() {
+  local try expected
+  if [[ ! -f $shell_json ]]; then
+    echo "extras: $shell_json does not exist, so StartBar's settings cannot go back. Your settings are kept in $dock_record; run ./extras off dock again." >&2
+    return 1
+  fi
+  for try in 1 2 3; do
+    expected=$(startbar_expected) || { echo "extras: $shell_json is not readable JSON; StartBar's settings are kept in $dock_record. Fix it, then run ./extras off dock again." >&2; return 1; }
+    # shellcheck disable=SC2016 # $saved and $id are jq variables
+    shell_edit --argjson saved "$(recj '.startbar.entry // {}')" --arg id "$startbar_id" '
+      .plugins = (if (.plugins | type) == "array" then .plugins else [] end)
+      | .plugins |= (if any(.[]; type == "object" and .id == $id)
+                     then map(if type == "object" and .id == $id then $saved + . else . end)
+                     else . + [{id: $id} + $saved] end)' || return 1
+    omarchy-shell -q shell reloadConfig >/dev/null 2>&1 || true
+    omarchy-shell -q shell rescanPlugins >/dev/null 2>&1 || true
+    for _ in $(seq "$polls"); do
+      startbar_confirmed "$expected" && return 0
+      sleep 0.15
+    done
+    echo "extras: the shell did not keep StartBar's settings (try $try of 3)." >&2
+  done
+  echo "extras: StartBar's settings are not confirmed back in $shell_json. They are kept in $dock_record; run ./extras off dock again." >&2
+  return 1
+}
 
 dock_check() { :; }
 dock_status() {
@@ -123,7 +188,17 @@ dock_on() {
     echo "extras: this Omarchy has no dock; nothing to do." >&2
     return 1
   fi
-  if [[ ! -f $dock_record ]]; then
+  if [[ -f $dock_record ]]; then
+    record_ok || return 1
+    if [[ $bar == enabled && -f $shell_json ]]; then
+      # A record is left from an `off` that did not finish, and StartBar runs again, maybe with newer settings: the newest
+      # entry is the one to put back. The other originals (the dock, the plugins) stay as they were.
+      if ! jq --argjson cur "$(startbar_entry)" '.startbar = {state: "enabled", entry: (if $cur == null then .startbar.entry else ((.startbar.entry // {}) + $cur) end)}' \
+        "$dock_record" >"$dock_record.new" || ! mv "$dock_record.new" "$dock_record"; then
+        rm -f "$dock_record.new"; echo "extras: could not update $dock_record; nothing was changed." >&2; return 1
+      fi
+    fi
+  else
     # The first time only: a second `on` must never record our own changes as the original.
     settings=$(dock_settings) || { echo "extras: could not read the dock's settings; leaving everything alone." >&2; return 1; }
     mkdir -p "$state"
@@ -155,6 +230,7 @@ dock_on() {
 }
 dock_off() {
   [[ -f $dock_record ]] || return 0
+  record_ok || return 1
   if ! read_plugins; then
     echo "extras: could not read the plugins (is the Omarchy shell running?). The dock is not put back; run: ./extras off dock" >&2
     return 1
@@ -175,24 +251,13 @@ dock_off() {
   # StartDock goes back off only when it was not on before and is on now.
   [[ $(rec .startdock) == disabled && $(plugin_state "$startdock_id") == enabled ]] &&
     { omarchy plugin disable "$startdock_id" || rc=1; }
-  # StartBar comes back only when it was on before. One the owner enabled meanwhile is left as it is.
+  # StartBar comes back only when it was on before, with its settings, confirmed (else the record stays).
   if [[ $(rec .startbar.state) == enabled ]]; then
-    [[ $(plugin_state "$startbar_id") != disabled ]] || omarchy plugin enable "$startbar_id" || { echo "extras: could not enable StartBar again." >&2; rc=1; }
-    if [[ $(rec '.startbar.entry != null') == true && -f $shell_json ]]; then
-      # Enabling wrote a bare entry (the shell may take a moment to save it): the remembered settings go back under it.
-      for _ in {1..20}; do
-        [[ $(startbar_entry) != null ]] && break
-        sleep 0.15
-      done
-      if [[ $(startbar_entry | jq -r 'keys | length') == 1 ]]; then
-        if jq --argjson saved "$(rec .startbar.entry)" --arg id "$startbar_id" \
-          '.plugins |= map(if type == "object" and .id == $id then $saved + . else . end)' "$shell_json" >"$shell_json.omatosh"; then
-          mv "$shell_json.omatosh" "$shell_json"
-        else
-          rm -f "$shell_json.omatosh"; echo "extras: could not put StartBar's settings back." >&2; rc=1
-        fi
-        omarchy-shell -q shell reloadConfig >/dev/null 2>&1 || true
-      fi
+    if [[ $(plugin_state "$startbar_id") == absent ]]; then
+      echo "extras: StartBar is not installed now, so it cannot come back. Install it, then run ./extras off dock again (its settings are kept in $dock_record)." >&2
+      rc=1
+    else
+      startbar_restore || rc=1
     fi
   fi
   if ((rc == 0)); then

@@ -190,7 +190,12 @@ taskbar, as macOS has: `./extras on dock` disables StartBar and turns on Omarchy
 until the StartDock plugin (`io.github.bmaltais.startdock`) is installed, which then becomes the dock and Omarchy's is turned
 off. The first `on` remembers what was there (whether StartBar and Omarchy's dock were enabled, the dock's position,
 visibility and background, and StartBar's own settings, which Omarchy deletes when a plugin is disabled) in
-`~/.local/state/omatosh/dock.json`; `./extras off dock` and `./uninstall.sh` put all of it back and forget it. A StartBar you
+`~/.local/state/omatosh/dock.json`; `./extras off dock` and `./uninstall.sh` put all of it back and forget it. StartBar's
+settings go back in one edit of `shell.json` that writes the whole entry (the shell treats a plugin with an entry as enabled and
+starts it), not `omarchy plugin enable` followed by a merge, which could interleave with the shell's own saves; the edit is
+checked by reading the file again and repeated up to 3 times, and the record is deleted only once the settings are confirmed
+back (otherwise `off` says so, exits 1, and `./extras off dock` can be run again). Running `on` again after an unfinished `off`
+keeps the newest StartBar settings. A StartBar you
 had turned off yourself stays off. `./extras status` says which (`NAME on ours` when we hold a record or the plugin is ours,
 `NAME on` when it is somebody else's setup, `NAME off`), and `./extras previous-theme` prints the theme `install.sh`
 recorded as the one to go back to. `./install.sh --files-only` installs the themes and the plugin and prints no hints.
