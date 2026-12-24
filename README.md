@@ -216,7 +216,13 @@ settings go back in one edit of `shell.json` that writes the whole entry (the sh
 starts it), not `omarchy plugin enable` followed by a merge, which could interleave with the shell's own saves; the edit is
 checked by reading the file again and repeated up to 3 times, and the record is deleted only once the settings are confirmed
 back (otherwise `off` says so, exits 1, and `./extras off dock` can be run again). Running `on` again after an unfinished `off`
-keeps the newest StartBar settings. A StartBar you
+keeps the newest StartBar settings: known limit, if you enabled StartBar by hand after an `off` that did not finish and pinned an app,
+StartBar writes a whole `pins` list from its bare view, so that list replaces the saved pins (the rest of the saved entry still
+comes back). `off` ends with one more read of the plugins and puts StartDock and Omarchy's dock plugin right again if a write of
+the shell landed meanwhile; if StartBar's id is in `disabledPlugins` of `shell.json` (by hand), the shell keeps it off, so `off` says so
+at once, keeps the record (nothing is lost) and waits for you to take the id out and run it again. `on` and `off` (also
+`./uninstall.sh`) hold one lock, `~/.local/state/omatosh/lock`, so two runs never interleave their records: a second one says
+another run is in progress and stops at once without changing anything (`status` does not need the lock). A StartBar you
 had turned off yourself stays off. `./extras status` says which (`NAME on ours` when we hold a record or the plugin is ours,
 `NAME on` when it is somebody else's setup, `NAME off`), and `./extras previous-theme` prints the theme `install.sh`
 recorded as the one to go back to. `./install.sh --files-only` installs the themes and the plugin and prints no hints.

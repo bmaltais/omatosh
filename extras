@@ -13,6 +13,8 @@
 #           (a later choice of yours stays, a clock you moved since stays where you put it)
 # Usage: extras on NAME...|all     turn on (the plugin files must be installed: ./install.sh)
 #        extras off NAME...|all    turn off; the plugin folder and the themes stay (uninstall.sh removes them)
+#                                  `on` and `off` hold one lock (~/.local/state/omatosh/lock) while they run, so two runs never
+#                                  interleave their records; a second one says so and exits 1 at once (it does not wait)
 #        extras status [NAME...]   one line per extra: "NAME off", or "NAME on ours" (the panel is enabled and the plugin
 #                                  folder is ours: it carries our .omatosh marker; the dock and the menubar: we hold a record
 #                                  of the earlier state; with no record the menubar is "on" when its settings are set and the clock
@@ -30,6 +32,7 @@ all=(panel dock menubar)
 state=${XDG_STATE_HOME:-$HOME/.local/state}/omatosh
 dock_record=$state/dock.json
 menubar_record=$state/menubar.json
+lock_file=$state/lock
 startbar_id=io.github.bmaltais.startbar
 startdock_id=io.github.bmaltais.startdock
 omarchy_dock_id=omarchy.dock
@@ -148,6 +151,12 @@ startbar_restore() {
     echo "extras: $shell_json does not exist, so StartBar's settings cannot go back. Your settings are kept in $dock_record; run ./extras off dock again." >&2
     return 1
   fi
+  # A StartBar listed in disabledPlugins (by hand) is kept off by the shell whatever its entry says: no try could confirm it.
+  if jq -e --arg id "$startbar_id" '(.disabledPlugins // []) | type == "array" and index($id) != null' "$shell_json" >/dev/null 2>&1; then
+    echo "extras: $startbar_id is in \"disabledPlugins\" of $shell_json (put there by hand), so the shell keeps StartBar off and its settings cannot be confirmed back." >&2
+    echo "extras: nothing is lost: they are kept in $dock_record. Take the id out of \"disabledPlugins\", then run ./extras off dock again." >&2
+    return 1
+  fi
   for try in 1 2 3; do
     expected=$(startbar_expected) || { echo "extras: $shell_json is not readable JSON; StartBar's settings are kept in $dock_record. Fix it, then run ./extras off dock again." >&2; return 1; }
     # shellcheck disable=SC2016 # $saved and $id are jq variables
@@ -236,6 +245,33 @@ dock_on() {
   fi
   return $rc
 }
+# One last read of the plugins before the record goes: a shell write of somebody else (plugin disable startdock, an omarchy.dock
+# toggle) can land between shell_edit's read and its mv, or after the checks of the steps above, and leave StartDock or the dock
+# plugin in the wrong state. What the record says is put right again (3 times at most), else it is said and the record stays.
+dock_settle() {
+  local try problem want_dock now
+  local -a problems
+  want_dock=$(rec .dock.state)
+  for try in 1 2 3 4; do
+    read_plugins || { echo "extras: could not read the plugins to check them; run ./extras off dock again." >&2; return 1; }
+    problems=()
+    now=$(plugin_state "$omarchy_dock_id")
+    [[ $now == absent || $want_dock != enabled && $want_dock != disabled || $want_dock == "$now" ]] || problems+=(dock)
+    [[ $(rec .startdock) == disabled && $(plugin_state "$startdock_id") == enabled ]] && problems+=(startdock)
+    [[ $(rec .startbar.state) == enabled && $(plugin_state "$startbar_id") == disabled ]] && problems+=(startbar)
+    ((${#problems[@]} > 0)) || return 0
+    ((try < 4)) || break
+    for problem in "${problems[@]}"; do
+      case $problem in
+        dock) omarchy plugin "${want_dock%d}" "$omarchy_dock_id" >/dev/null 2>&1 || true ;;
+        startdock) omarchy plugin disable "$startdock_id" >/dev/null 2>&1 || true ;;
+        startbar) startbar_restore || return 1 ;;
+      esac
+    done
+  done
+  echo "extras: after putting things back, ${problems[*]} changed again or would not change (a shell write of somebody else?). The record is kept; run ./extras off dock again." >&2
+  return 1
+}
 dock_off() {
   [[ -f $dock_record ]] || return 0
   record_ok || return 1
@@ -268,6 +304,7 @@ dock_off() {
       startbar_restore || rc=1
     fi
   fi
+  ((rc != 0)) || dock_settle || rc=1
   if ((rc == 0)); then
     rm -f "$dock_record"
     rmdir "$state" 2>/dev/null || true
@@ -483,6 +520,29 @@ if [[ $action == previous-theme ]]; then
 fi
 [[ $action == status && ${#names[@]} -eq 0 ]] && names=("${all[@]}")
 [[ $action == status || ${#names[@]} -gt 0 ]] || usage
+
+# One lock for every run that writes a record (on, off, so uninstall.sh too): two at once could interleave their reads and writes of the
+# records and of shell.json. Non-blocking: the second run says so and stops, nothing changed. The lock is a file of the state folder,
+# held on file descriptor 9 until this process ends (a crash frees it), and removed on the way out with the folder when it is empty.
+# The file may be removed by a run that just ended between our open and our lock: the lock counts only when the path still names
+# the file we hold, else we try again.
+take_lock() {
+  local try
+  command -v flock >/dev/null || { echo "extras: flock (util-linux) is needed to run one extras at a time." >&2; exit 1; }
+  for try in 1 2 3 4 5; do
+    mkdir -p "$state" 2>/dev/null && [[ -w $state ]] || { echo "extras: cannot write in $state." >&2; exit 1; }
+    exec 9>>"$lock_file"
+    if ! flock -n 9; then
+      echo "extras: another extras run is in progress (lock: $lock_file); wait for it, then run this again. Nothing was changed." >&2
+      exit 1
+    fi
+    [[ $(stat -Lc %i /proc/self/fd/9) == "$(stat -c %i "$lock_file" 2>/dev/null)" ]] && break
+    exec 9>&-
+    ((try < 5)) || { echo "extras: could not take the lock $lock_file." >&2; exit 1; }
+  done
+  trap 'rm -f "$lock_file"; rmdir "$state" 2>/dev/null || true' EXIT
+}
+[[ $action != on && $action != off ]] || take_lock
 
 case $action in
   check) for name in "${names[@]}"; do "${name}_check"; done ;;
