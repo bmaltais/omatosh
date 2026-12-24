@@ -29,10 +29,13 @@ case "$1 $2" in
     echo "ID STATE SOURCE KINDS NAME"
     echo "omarchy.dock $(cat "$HOME/dock-plugin") first-party service Dock"
     while read -r id; do
-      if jq -e --arg id "$id" '[.plugins[] | select(type == "object" and .id == $id)] | length > 0' "$cfg" >/dev/null 2>&1; then st=enabled; else st=disabled; fi
+      # an entry in plugins[] counts, unless the id is in disabledPlugins[] (PluginRegistry.isEnabled)
+      if jq -e --arg id "$id" '((.disabledPlugins // []) | index($id)) == null and ([.plugins[] | select(type == "object" and .id == $id)] | length > 0)' "$cfg" >/dev/null 2>&1; then st=enabled; else st=disabled; fi
       echo "$id $st third-party service $id"
     done <"$HOME/installed" ;;
   "plugin enable" | "plugin disable")
+    [[ -z ${STUB_SLOW:-} ]] || sleep "$STUB_SLOW"
+    [[ ${STUB_STICKY:-} != "$3" ]] || exit 0 # a plugin that keeps its state whatever is asked
     if [[ $3 == omarchy.dock ]]; then echo "${2}d" >"$HOME/dock-plugin"; exit 0; fi
     grep -qx "$3" "$HOME/installed" || exit 1
     if [[ $2 == enable ]]; then
@@ -52,6 +55,16 @@ cat >"$scratch/bin/omarchy-shell" <<'STUB'
 # (older) copy over the file instead, once per call: the race of a shell that saves its config after our edit.
 echo "omarchy-shell $*" >>"$HOME/calls"
 cfg=$HOME/.config/omarchy/shell.json
+if [[ $* == *reloadConfig* && -f $HOME/sneak ]]; then
+  # somebody else writes at the moment of our edit: $HOME/sneak names what they turn on (startdock, dock), once
+  for t in $(cat "$HOME/sneak"); do
+    case $t in
+      startdock) jq '.plugins += [{id: "io.github.bmaltais.startdock"}]' "$cfg" >"$cfg.new" && cat "$cfg.new" >"$cfg" && rm -f "$cfg.new" ;;
+      dock) echo enabled >"$HOME/dock-plugin" ;;
+    esac
+  done
+  rm -f "$HOME/sneak"
+fi
 if [[ $* == *reloadConfig* ]]; then
   late=$(cat "$HOME/late" 2>/dev/null || echo 0)
   if ((late > 0)); then echo $((late - 1)) >"$HOME/late"; cat "$HOME/memory.json" >"$cfg"; else cp "$cfg" "$HOME/memory.json"; fi
@@ -242,6 +255,87 @@ run "$root/extras" on dock >/dev/null 2>&1 || fail "stale: on failed"
 [[ $(jq -r '.dock.position' "$home/$record") == left ]] || fail "stale: on changed the remembered dock settings"
 run "$root/extras" off dock >/dev/null 2>&1 || fail "stale: off failed"
 [[ $(entry | jq -c .pins) == '["newest"]' && $(entry | jq -r .alignment) == center ]] || fail "stale: the old record won over the owner's newer pins: $(entry)"
+
+# ---- StartBar enabled again by hand after a failed off, bare or with one pin: newest wins, the rest of the old entry comes back
+# (a known limit: StartBar writes a full pins array from its bare view, so one pin of the owner replaces the saved pins)
+new_home r enabled none disabled left always none
+run "$root/extras" on dock >/dev/null 2>&1
+echo 99 >"$home/late"
+run "$root/extras" off dock >/dev/null 2>&1 && fail "bare: the first off should not finish"
+rm -f "$home/late"
+run omarchy plugin enable $bar
+run "$root/extras" on dock >/dev/null 2>&1 || fail "bare: on failed"
+[[ $(jq -c .startbar.entry "$home/$record") == "$mine" ]] || fail "bare: the bare entry replaced the saved settings: $(cat "$home/$record")"
+run "$root/extras" off dock >/dev/null 2>&1 || fail "bare: off failed"
+[[ $(entry) == "$mine_s" && ! -e $home/$record ]] || fail "bare: the saved entry did not come back whole: $(entry)"
+new_home s enabled none disabled left always none
+run "$root/extras" on dock >/dev/null 2>&1
+echo 99 >"$home/late"
+run "$root/extras" off dock >/dev/null 2>&1 && fail "bare pin: the first off should not finish"
+rm -f "$home/late"
+run omarchy plugin enable $bar
+edit_cfg --arg id "$bar" '(.plugins[] | select(.id == $id)) += {pins: ["one-app"]}'
+run "$root/extras" on dock >/dev/null 2>&1; run "$root/extras" off dock >/dev/null 2>&1 || fail "bare pin: off failed"
+[[ $(entry | jq -c .pins) == '["one-app"]' && $(entry | jq -r .alignment) == center ]] || fail "bare pin: not newest-wins with the rest back: $(entry)"
+
+# ---- a shell write of somebody else lands at the moment of our edit and turns StartDock (or the dock plugin) on again:
+# the last read of the plugins sees it and puts it right; one that will not stay off keeps the record
+new_home t enabled disabled disabled left always none
+run "$root/extras" on dock >/dev/null 2>&1
+echo startdock >"$home/sneak"
+run "$root/extras" off dock >"$scratch/out" 2>&1 || fail "settle: off failed: $(cat "$scratch/out")"
+[[ $(state $sdock) == disabled && $(state $bar) == enabled && ! -e $home/$record && ! -e $home/sneak ]] || fail "settle: StartDock is still on or the record kept"
+new_home u enabled disabled disabled left always none
+run "$root/extras" on dock >/dev/null 2>&1
+echo "startdock dock" >"$home/sneak"
+run "$root/extras" off dock >/dev/null 2>&1 || fail "settle: off failed with two late writes"
+[[ $(state $sdock) == disabled && $(state omarchy.dock) == disabled && ! -e $home/$record ]] || fail "settle: StartDock or the dock plugin is still on"
+new_home v enabled disabled disabled left always none
+run "$root/extras" on dock >/dev/null 2>&1
+echo startdock >"$home/sneak"
+run STUB_STICKY=$sdock "$root/extras" off dock >"$scratch/out" 2>&1 && fail "settle: off succeeded with StartDock stuck on"
+[[ -f $home/$record ]] || fail "settle: deleted the record with StartDock stuck on"
+grep -q "startdock" "$scratch/out" || fail "settle: did not say what is wrong"
+grep -q "./extras off dock" "$scratch/out" || fail "settle: did not say how to retry"
+run "$root/extras" off dock >/dev/null 2>&1 || fail "settle: the retry failed"
+[[ $(state $sdock) == disabled && ! -e $home/$record ]] || fail "settle: the retry left StartDock on"
+
+# ---- StartBar's id in disabledPlugins by hand: said plainly at once (not three silent tries), nothing lost, the retry works
+new_home w enabled none disabled left always none
+run "$root/extras" on dock >/dev/null 2>&1
+edit_cfg --arg id "$bar" '.disabledPlugins = [$id]'
+run "$root/extras" off dock >"$scratch/out" 2>&1 && fail "disabledPlugins: off succeeded"
+grep -q "disabledPlugins" "$scratch/out" || fail "disabledPlugins: did not say so"
+grep -q "try 1 of 3" "$scratch/out" && fail "disabledPlugins: went through the tries"
+[[ -f $home/$record && $(jq -c .startbar.entry "$home/$record") == "$mine" ]] || fail "disabledPlugins: the record or StartBar's settings were lost"
+edit_cfg 'del(.disabledPlugins)'
+run "$root/extras" off dock >/dev/null 2>&1 || fail "disabledPlugins: the retry failed"
+[[ $(entry) == "$mine_s" && ! -e $home/$record ]] || fail "disabledPlugins: the retry did not put StartBar back"
+
+# ---- one lock for on and off: a second run while one works says so, exits 1 and changes nothing; the first one finishes whole
+new_home x enabled none disabled left always none
+run STUB_SLOW=1 "$root/extras" on dock >"$scratch/out1" 2>&1 &
+first=$!
+for _ in $(seq 50); do [[ -s $home/calls ]] && break; sleep 0.1; done
+run "$root/extras" off dock >"$scratch/out2" 2>&1 && fail "lock: a second run went on while the first worked"
+grep -q "another extras run is in progress" "$scratch/out2" || fail "lock: the second run did not say why: $(cat "$scratch/out2")"
+run "$root/extras" on menubar >"$scratch/out3" 2>&1 && fail "lock: a run of another extra went on while the first worked"
+wait "$first" || fail "lock: the first run failed: $(cat "$scratch/out1")"
+[[ $(state $bar) == disabled && $(state omarchy.dock) == enabled && $(dock) == "bottom always glassy" ]] || fail "lock: the first run did not finish its work"
+[[ $(jq -r '.startbar.state, .dock.position' "$home/$record" | tr '\n' ' ') == "enabled left " && ! -e $home/.local/state/omatosh/lock ]] || fail "lock: the record is wrong or the lock file is left"
+run "$root/extras" off dock >/dev/null 2>&1 || fail "lock: off after the first run failed"
+[[ ! -d $home/.local/state/omatosh && $(entry) == "$mine_s" ]] || fail "lock: off left the state folder or lost StartBar's settings"
+# a lock file left by a crashed run (nobody holds it) blocks nothing
+mkdir -p "$home/.local/state/omatosh" && : >"$home/.local/state/omatosh/lock"
+run "$root/extras" on dock >/dev/null 2>&1 || fail "lock: a leftover lock file blocked a run"
+run "$root/extras" off dock >/dev/null 2>&1 || fail "lock: off after the leftover failed"
+# status never waits for the lock
+new_home y enabled none disabled left always none
+run STUB_SLOW=1 "$root/extras" on dock >/dev/null 2>&1 &
+first=$!
+for _ in $(seq 50); do [[ -s $home/calls ]] && break; sleep 0.1; done
+[[ -n $(run "$root/extras" status dock) ]] || fail "lock: status did not answer while a run worked"
+wait "$first"
 
 # ---- shell.json keeps its mode (0640, not the 0600 a temporary file gets) and stays a link
 new_home o enabled none disabled left always none
